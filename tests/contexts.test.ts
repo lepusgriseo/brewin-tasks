@@ -17,7 +17,7 @@ const USED = [
   ...Array(4).fill("work"),
   "Work",
   ...Array(9).fill("home"),
-  "Rasputin",
+  "Allotment",
 ];
 const CONFIGURED = ["home", "work", "shopping", "errand", "journal", "plants"];
 const idx = buildContextIndex(USED, CONFIGURED);
@@ -41,7 +41,7 @@ test("a genuinely new context is kept exactly as typed", () => {
 });
 
 test("a single-use context keeps its own capitalisation", () => {
-  assert.equal(canonicaliseContext("rasputin", idx), "Rasputin"); // only spelling in use
+  assert.equal(canonicaliseContext("allotment", idx), "Allotment"); // only spelling in use
 });
 
 test("configured-but-unused contexts are offered without outranking real usage", () => {
