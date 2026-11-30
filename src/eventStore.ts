@@ -6,6 +6,7 @@ import { setUntil, stripEnd } from "./rrule";
 import { EventItem } from "./types";
 import { yamlString } from "./yaml";
 import { createNote, moveNote, trashNote, writeProperties } from "./undo";
+import { notesIn } from "./notesIn";
 
 /** What a calendar drop meant. The three targets are not interchangeable. */
 export type DropIntent =
@@ -44,8 +45,7 @@ export class EventStore {
   getEvents(): EventItem[] {
     const folder = this.settings.eventsFolder;
     const out: EventItem[] = [];
-    for (const file of this.app.vault.getMarkdownFiles()) {
-      if (!(file.path.startsWith(folder + "/") || file.path === folder)) continue;
+    for (const file of notesIn(this.app, folder)) {
       const fm = this.app.metadataCache.getFileCache(file)?.frontmatter as Record<string, unknown> | undefined;
       if (!fm || fm.date == null) continue;
       const ev = eventFromFrontmatter(fm, file.path, file.basename, folder, this.settings.eventsArchiveFolder);
@@ -109,8 +109,7 @@ export class EventStore {
   /** The calendar event a focus session was filed as, found by its `time_log` line and its task. */
   sessionEvents(taskPath: string, session: string): TFile[] {
     const folder = this.settings.eventsFolder;
-    return this.app.vault.getMarkdownFiles().filter((file) => {
-      if (!file.path.startsWith(folder + "/")) return false;
+    return notesIn(this.app, folder).filter((file) => {
       const fm = this.app.metadataCache.getFileCache(file)?.frontmatter as Record<string, unknown> | undefined;
       if (!fm || fm.task_session !== session || typeof fm.task !== "string") return false;
       const link = fm.task.replace(/^\[\[|\]\]$/g, "").split("|")[0];

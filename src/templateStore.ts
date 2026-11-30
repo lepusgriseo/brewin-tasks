@@ -1,6 +1,7 @@
 import { App, normalizePath, TFile, TFolder } from "obsidian";
 import { BrewinSettings } from "./settings";
 import { parsePlannerTemplate, PlannerTemplate, sortTemplates, templateFileName, TemplateKind } from "./plannerTemplate";
+import { notesIn } from "./notesIn";
 
 /**
  * The template library, read from notes in `settings.templatesFolder`.
@@ -12,16 +13,10 @@ import { parsePlannerTemplate, PlannerTemplate, sortTemplates, templateFileName,
 export class TemplateStore {
   constructor(private app: App, private settings: BrewinSettings) {}
 
-  private inFolder(path: string): boolean {
-    const root = this.settings.templatesFolder.replace(/\/+$/, "");
-    return root !== "" && (path === `${root}.md` || path.startsWith(`${root}/`));
-  }
-
   /** Every template in the library, ordered as every picker shows them. Bodies are empty here. */
   list(kind?: TemplateKind): PlannerTemplate[] {
     const out: PlannerTemplate[] = [];
-    for (const file of this.app.vault.getMarkdownFiles()) {
-      if (!this.inFolder(file.path)) continue;
+    for (const file of notesIn(this.app, this.settings.templatesFolder, true)) {
       const fm = (this.app.metadataCache.getFileCache(file)?.frontmatter ?? {}) as Record<string, unknown>;
       const parsed = parsePlannerTemplate({ path: file.path, basename: file.basename, frontmatter: fm, body: "" });
       if (parsed && (!kind || parsed.kind === kind)) out.push(parsed);

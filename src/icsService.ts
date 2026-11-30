@@ -31,29 +31,14 @@ export class IcsService {
     return `brewin-ics-${what}-${id}`;
   }
 
-  /**
-   * The vault's own local storage — Obsidian 1.8.7 and later. Before that the plugin would have
-   * failed to load on the missing method, so older apps keep the same things in the device's local
-   * storage, under the vault's name.
-   */
+  /** The vault's own local storage (Obsidian 1.8.7 and later): on this device only, never synced. */
   private load(key: string): unknown {
-    const app = this.plugin.app;
-    if (typeof app.loadLocalStorage === "function") return app.loadLocalStorage(key);
-    try {
-      const v = window.localStorage.getItem(`${app.vault.getName()}-${key}`);
-      return v === null ? null : (JSON.parse(v) as unknown);
-    } catch {
-      return null;
-    }
+    return this.plugin.app.loadLocalStorage(key) as unknown;
   }
 
   /** Null takes it out. Throws when storage is full — the caller decides whether that matters. */
   private save(key: string, value: unknown): void {
-    const app = this.plugin.app;
-    if (typeof app.saveLocalStorage === "function") return app.saveLocalStorage(key, value);
-    const k = `${app.vault.getName()}-${key}`;
-    if (value == null) window.localStorage.removeItem(k);
-    else window.localStorage.setItem(k, JSON.stringify(value));
+    this.plugin.app.saveLocalStorage(key, value);
   }
 
   url(id: string): string {

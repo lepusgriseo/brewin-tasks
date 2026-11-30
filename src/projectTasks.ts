@@ -4,6 +4,7 @@ import { todayISO } from "./dates";
 import { InlineChanges, parseInlineTask, writeInlineTask } from "./inlineTask";
 import { writeText } from "./undo";
 import { forgetNoteTasks } from "./noteTasks";
+import { notesIn } from "./notesIn";
 
 /** A checkbox task surfaced from a #project note, with the info needed to write back. */
 export interface ProjectTask {
@@ -53,8 +54,7 @@ export class ProjectTaskSource {
 
   /** The project notes, by name. */
   listProjectFiles(): TFile[] {
-    return this.app.vault
-      .getMarkdownFiles()
+    return notesIn(this.app, this.settings.projectsFolder)
       .filter((file) => this.isProjectNote(file))
       .sort((a, b) => a.basename.localeCompare(b.basename));
   }
@@ -62,7 +62,7 @@ export class ProjectTaskSource {
   /** @param activeOnly when true, only tasks from projects with `status: active` are returned. */
   async getProjectTasks(activeOnly = false): Promise<ProjectTask[]> {
     const out: ProjectTask[] = [];
-    for (const file of this.app.vault.getMarkdownFiles()) {
+    for (const file of notesIn(this.app, this.settings.projectsFolder)) {
       if (!this.isProjectNote(file)) continue;
       if (activeOnly && this.projectStatus(file) !== "active") continue;
       const content = await this.app.vault.cachedRead(file);

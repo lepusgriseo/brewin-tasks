@@ -362,6 +362,20 @@ last copy stay in this device's local storage, never in `data.json`, so a secret
 not sync to your other devices. With no calendars added, nothing is fetched. Nothing else leaves your
 device: no accounts, no telemetry.
 
+## Vault access
+
+The Planner reads its own folders by walking them: tasks, routines, events, projects, goals, trips,
+templates and the people folder used for birthdays. Three features look wider, because that is what
+they are for:
+
+- **Tasks in your notes** reads the metadata of every note to find open `- [ ]` checkboxes marked as
+  tasks, skipping the folders listed under *Tasks in your notes*. With only *Every open box in a day
+  note* on, it reads just the day-notes folder; with both switches off, nothing.
+- **Linking a note** to a task or event offers every note in the vault to pick from.
+- **Adding an attribute** looks at the properties your other notes already use, so it can adopt one.
+
+It only ever writes to its own notes, and to a note you check a task off in. Nothing leaves your device.
+
 ## Installing
 
 In Obsidian, open *Settings → Community plugins → Browse* and search for **Brewin Planner**. Until it

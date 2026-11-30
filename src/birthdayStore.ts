@@ -2,6 +2,7 @@ import { App, TAbstractFile, TFile } from "obsidian";
 import { writeText } from "./undo";
 import { BrewinSettings } from "./settings";
 import { Person, personFromNote, withDob } from "./birthdays";
+import { notesIn } from "./notesIn";
 
 /**
  * The people notes' birthdays, held in memory. `DOB::` is an inline field in the note's body, which
@@ -26,8 +27,7 @@ export class BirthdayStore {
   /** Read every people note. Called once the vault is indexed, and when the folder setting changes. */
   async loadAll(): Promise<void> {
     const next = new Map<string, Person>();
-    for (const file of this.app.vault.getMarkdownFiles()) {
-      if (!this.owns(file.path)) continue;
+    for (const file of notesIn(this.app, this.settings.peopleFolder)) {
       const p = await this.read(file);
       if (p) next.set(file.path, p);
     }

@@ -56,6 +56,7 @@ import { readUri, URI_ACTION, UriView } from "./uri";
 import { lineAsTask, LineTask } from "./inlineTask";
 import { parseCapture } from "./nlp";
 import { plainText } from "./projects";
+import { notesIn, notesInAll } from "./notesIn";
 
 const sleep = (ms: number) => new Promise<void>((r) => window.setTimeout(r, ms));
 
@@ -416,7 +417,7 @@ export default class BrewinTasksPlugin extends Plugin {
       this.floating.update();
       // How every task note looks now, to tell later edits from what was already there.
       // A note the cache hasn't read yet is left unseen, so its first reading counts as a first sighting.
-      for (const file of this.app.vault.getMarkdownFiles()) {
+      for (const file of notesInAll(this.app, [this.settings.itemsFolder, this.settings.routinesFolder])) {
         const fm = this.isTaskFile(file.path) ? this.app.metadataCache.getFileCache(file)?.frontmatter : undefined;
         if (fm) this.seen.set(file.path, seenFrom(fm as Record<string, unknown>));
       }
@@ -597,7 +598,7 @@ export default class BrewinTasksPlugin extends Plugin {
 
   /** Checkbox tasks from the rest of the vault — see noteTasks.ts. */
   noteTasks(): Promise<ProjectTask[]> {
-    return new NoteTaskSource(this.app, this.settings).list();
+    return new NoteTaskSource(this.app, this.settings, (folder) => notesIn(this.app, folder)).list();
   }
 
   /** The checkbox task on a note's line — a project's step or a note task — as it now reads. */
@@ -913,8 +914,7 @@ export default class BrewinTasksPlugin extends Plugin {
   private goalNotes(): GoalInfo[] {
     const text = (v: unknown) => (typeof v === "string" ? v.trim() : typeof v === "number" ? String(v) : "");
     const out: GoalInfo[] = [];
-    for (const file of this.app.vault.getMarkdownFiles()) {
-      if (!file.path.startsWith(this.settings.goalsFolder + "/")) continue;
+    for (const file of notesIn(this.app, this.settings.goalsFolder)) {
       const cache = this.app.metadataCache.getFileCache(file);
       const fm = (cache?.frontmatter ?? {}) as Record<string, unknown>;
       if (!collectTags(fm, cache).some((t) => t.toLowerCase() === "goal")) continue;
@@ -961,8 +961,7 @@ export default class BrewinTasksPlugin extends Plugin {
   /** The project templates: notes in the templates folder with `planner_template: project`. */
   async projectTemplates(): Promise<ProjectTemplate[]> {
     const out: ProjectTemplate[] = [];
-    for (const file of this.app.vault.getMarkdownFiles()) {
-      if (!file.path.startsWith(this.settings.templatesFolder + "/")) continue;
+    for (const file of notesIn(this.app, this.settings.templatesFolder)) {
       const fm = this.app.metadataCache.getFileCache(file)?.frontmatter;
       if (String(fm?.planner_template ?? "").toLowerCase() !== "project") continue;
       const body = (await this.app.vault.cachedRead(file)).replace(/^---\n[\s\S]*?\n---\n?/, "");

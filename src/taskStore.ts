@@ -15,6 +15,7 @@ import { Priority, Status, Task, TaskSlot } from "./types";
 import { flagRefusal, flagToWrite, StatusFlag } from "./statusFlags";
 import { attrToFrontmatter, AttrValue } from "./attributes";
 import { ChecklistItem, checklistItems, setChecklistItem } from "./checklist";
+import { notesInAll } from "./notesIn";
 
 export interface NewTaskFields {
   title: string;
@@ -122,8 +123,7 @@ export class TaskStore {
   private scan(): Task[] {
     const folders = [this.settings.itemsFolder, this.settings.routinesFolder];
     const out: Task[] = [];
-    for (const file of this.app.vault.getMarkdownFiles()) {
-      if (!folders.some((f) => file.path.startsWith(f + "/") || file.path === f)) continue;
+    for (const file of notesInAll(this.app, folders)) {
       const cache = this.app.metadataCache.getFileCache(file);
       const fm = (cache?.frontmatter ?? {}) as Record<string, unknown>;
       const tags = collectTags(fm, cache);

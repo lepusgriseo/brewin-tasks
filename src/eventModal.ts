@@ -19,6 +19,7 @@ import { EventItem } from "./types";
 import { TripSuggestModal } from "./tripSuggestModal";
 import { TripCreateModal } from "./tripCreateModal";
 import { toWikilink } from "./task";
+import { notesIn } from "./notesIn";
 
 const CUSTOM = "__custom__";
 const WEEKDAY_LABELS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
@@ -376,9 +377,7 @@ export class EventModal extends Modal {
       this.close();
     });
     tripPickBtn.addEventListener("click", () => {
-      const trips = this.app.vault
-        .getMarkdownFiles()
-        .filter((f) => f.path.startsWith(this.settings.tripsFolder + "/") && /^\d{4}-\d{2}-\d{2}/.test(f.basename));
+      const trips = notesIn(this.app, this.settings.tripsFolder).filter((f) => /^\d{4}-\d{2}-\d{2}/.test(f.basename));
       new TripSuggestModal(this.app, trips, (picked) => {
         this.trip = toWikilink(picked.basename);
         this.tripPath = picked.path;

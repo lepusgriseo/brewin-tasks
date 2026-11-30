@@ -77,7 +77,15 @@ export function hadNoteTasks(path: string): boolean {
 }
 
 export class NoteTaskSource {
-  constructor(private app: App, private settings: BrewinSettings) {}
+  /**
+   * @param notesIn the notes inside one folder, walked rather than listed from the whole vault. Passed
+   *   in so this module stays free of Obsidian at run time, as its tests need.
+   */
+  constructor(
+    private app: App,
+    private settings: BrewinSettings,
+    private notesIn: (folder: string) => TFile[]
+  ) {}
 
   /** Every open note task in the vault, by the settings' rules. */
   async list(): Promise<ProjectTask[]> {
@@ -91,7 +99,9 @@ export class NoteTaskSource {
     const never = [s.itemsFolder, s.routinesFolder, s.doneFolder, s.projectsFolder, s.templatesFolder, ...s.noteTaskExclude].filter(Boolean);
     const out: ProjectTask[] = [];
     const seen = new Set<string>();
-    for (const file of this.app.vault.getMarkdownFiles()) {
+    // Day notes only: walk their folder. Any note at all: that is the one feature that reads the whole vault.
+    const files = s.noteTasksDated ? this.app.vault.getMarkdownFiles() : this.notesIn(s.dayNotesFolder);
+    for (const file of files) {
       if (never.some((f) => file.path.startsWith(f + "/"))) continue;
       // The metadata cache knows which notes have an open box; only those are read.
       const items = this.app.metadataCache.getFileCache(file)?.listItems;
