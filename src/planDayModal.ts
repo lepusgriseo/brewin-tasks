@@ -13,6 +13,7 @@ import { nextWeekStart, relativeDay } from "./status";
 import { shiftISO, todayISO } from "./dates";
 import { restoreFocus, saveFocus } from "./a11y";
 import { Task } from "./types";
+import { runAsync } from "./runAsync";
 
 const STEPS = ["Leftovers", "The day", "Choose", "Top 3"] as const;
 
@@ -128,19 +129,19 @@ export class PlanDayModal extends Modal {
       // A phone's row has room for short words; the button's name keeps the long ones.
       const short: Record<string, string> = { Tomorrow: "Tmrw", "Next week": "Next wk" };
       const act = (label: string, said: string, fn: () => Promise<unknown>) =>
-        btns.createEl("button", { text: Platform.isPhone ? short[label] ?? label : label, cls: "brewin-chip-mini", attr: { "data-focus": `left:${label}:${t.path}`, "aria-label": `${label}: ${t.title}` } }).addEventListener("click", async () => {
+        btns.createEl("button", { text: Platform.isPhone ? short[label] ?? label : label, cls: "brewin-chip-mini", attr: { "data-focus": `left:${label}:${t.path}`, "aria-label": `${label}: ${t.title}` } }).addEventListener("click", () => runAsync(async () => {
           await this.plugin.act(async () => {
             await fn();
             return `“${t.title}” → ${said}`;
           });
           this.answered.set(t.path, said);
           this.draw();
-        });
+        }));
       act("Today", "today", () => this.plugin.store.moveToDay(t, this.today));
       act("Tomorrow", "tomorrow", () => this.plugin.store.setScheduled(t, shiftISO(this.today, 1)));
       act("Next week", "next week", () => this.plugin.store.setScheduled(t, nextWeekStart(this.today, first)));
       if (!t.recurrence) act("Someday", "Someday", () => this.plugin.store.setStatus(t, "someday"));
-      btns.createEl("button", { text: "✓", cls: "brewin-chip-mini", attr: { "aria-label": `Done: ${t.title}`, "data-focus": `left:done:${t.path}` } }).addEventListener("click", async () => {
+      btns.createEl("button", { text: "✓", cls: "brewin-chip-mini", attr: { "aria-label": `Done: ${t.title}`, "data-focus": `left:done:${t.path}` } }).addEventListener("click", () => runAsync(async () => {
         let ok = false;
         await this.plugin.act(async () => {
           const res = await this.plugin.store.complete(t);
@@ -149,7 +150,7 @@ export class PlanDayModal extends Modal {
         });
         if (ok) this.answered.set(t.path, "done");
         this.draw();
-      });
+      }));
     }
   }
 
@@ -213,7 +214,7 @@ export class PlanDayModal extends Modal {
       const on = current === m;
       const b = box.createEl("button", { cls: "brewin-chip-mini" + (on ? " is-on" : ""), text: formatEstimate(m), attr: { "data-focus": `est:${m}:${t.path}` } });
       b.setAttr("aria-pressed", String(on));
-      b.addEventListener("click", async () => {
+      b.addEventListener("click", () => runAsync(async () => {
         await this.plugin.act(async () => {
           await this.plugin.store.updateFields(t, { estimate: on ? null : m });
           return on ? `“${t.title}”: estimate cleared` : `“${t.title}” ~${formatEstimate(m)}`;
@@ -221,7 +222,7 @@ export class PlanDayModal extends Modal {
         if (on) this.estimates.delete(t.path);
         else this.estimates.set(t.path, m);
         this.draw();
-      });
+      }));
     }
   }
 
@@ -240,7 +241,7 @@ export class PlanDayModal extends Modal {
       const star = row.createEl("button", { cls: "brewin-plan-star", text: on ? "⭐" : "☆", attr: { "data-focus": `star:${t.path}` } });
       star.setAttr("aria-pressed", String(on));
       star.setAttr("aria-label", `${on ? "Unstar" : "Star"} “${t.title}”`);
-      star.addEventListener("click", async () => {
+      star.addEventListener("click", () => runAsync(async () => {
         const live = this.top!;
         const isOn = live.has(t.path);
         if (!isOn && live.size >= TOP_LIMIT) return void new Notice(`${TOP_LIMIT} are starred — unstar one first.`);
@@ -251,14 +252,14 @@ export class PlanDayModal extends Modal {
           return isOn ? `“${t.title}” isn't a top task now` : `⭐ “${t.title}”`;
         });
         this.draw();
-      });
+      }));
       row.createDiv({ cls: "brewin-plan-title", text: t.title });
     }
     const tools = body.createDiv({ cls: "brewin-plan-tools" });
     const auto = tools.createEl("button", { text: "⚡ Auto-schedule the rest", attr: { "data-focus": "auto" } });
-    auto.addEventListener("click", async () => {
+    auto.addEventListener("click", () => runAsync(async () => {
       await this.plugin.act(async () => this.plugin.autoScheduleMessage(await this.plugin.autoScheduleToday()));
-    });
+    }));
     const cal = tools.createEl("button", { text: "📅 Place them on the calendar", attr: { "data-focus": "calendar" } });
     cal.addEventListener("click", () => {
       this.close();

@@ -56,7 +56,7 @@ export function attachLongPressDrag(el: HTMLElement, opts: LongPressDragOptions)
   const onPointerDown = (e: PointerEvent) => {
     // Ignore secondary mouse buttons; touch and pen report button 0.
     if (e.button !== 0 && e.pointerType === "mouse") return;
-    const doc = el.ownerDocument ?? document;
+    const doc = el.ownerDocument ?? activeDocument;
 
     const startX = e.clientX;
     const startY = e.clientY;
@@ -166,7 +166,7 @@ export function attachLongPressTap(el: HTMLElement, opts: LongPressTapOptions): 
 
   const onPointerDown = (e: PointerEvent) => {
     if (e.button !== 0 && e.pointerType === "mouse") return;
-    const doc = el.ownerDocument ?? document;
+    const doc = el.ownerDocument ?? activeDocument;
 
     const startX = e.clientX;
     const startY = e.clientY;

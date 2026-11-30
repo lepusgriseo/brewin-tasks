@@ -36,8 +36,10 @@ export function pressable<T extends HTMLElement>(
 
 /** Enter pressed to submit, not to choose a word while an IME is composing (Japanese, Chinese, Korean). */
 export function isSubmitKey(e: KeyboardEvent): boolean {
-  // 229 is what some browsers report for keys that belong to a composition.
-  return e.key === "Enter" && !e.isComposing && e.keyCode !== 229;
+  // Safari reports the Enter that ends a composition with isComposing false; only the legacy keyCode
+  // (229) gives it away. Read through a plain shape: the property is deprecated, but nothing replaces it.
+  const legacy = (e as { keyCode?: number }).keyCode;
+  return e.key === "Enter" && !e.isComposing && legacy !== 229;
 }
 
 /**
@@ -47,7 +49,7 @@ export function isSubmitKey(e: KeyboardEvent): boolean {
 export function showMenuFor(menu: Menu, ev: MouseEvent | KeyboardEvent): void {
   const fromPointer = ev instanceof MouseEvent && ev.detail > 0 && (ev.clientX !== 0 || ev.clientY !== 0);
   if (fromPointer) {
-    menu.showAtMouseEvent(ev as MouseEvent);
+    menu.showAtMouseEvent(ev);
     return;
   }
   const target = (ev.currentTarget ?? ev.target) as HTMLElement | null;
@@ -71,7 +73,7 @@ function focusables(root: HTMLElement): HTMLElement[] {
 /** Focus inside `root`, if it is there — null when the keyboard is elsewhere (an editor, another pane). */
 export function saveFocus(root: HTMLElement): FocusMark | null {
   const active = root.doc.activeElement;
-  if (!(active instanceof HTMLElement) || active === root || !root.contains(active)) return null;
+  if (!active || !active.instanceOf(HTMLElement) || active === root || !root.contains(active)) return null;
   return { key: active.getAttribute("data-focus"), index: focusables(root).indexOf(active) };
 }
 

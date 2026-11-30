@@ -52,7 +52,7 @@ function parseByDay(v: string): ByDay[] {
       if (!m) return null;
       const wd = WEEKDAY_CODES.indexOf(m[2] as (typeof WEEKDAY_CODES)[number]);
       if (wd < 0) return null;
-      return { ordinal: m[1] ? Number(m[1]) : null, weekday: wd } as ByDay;
+      return { ordinal: m[1] ? Number(m[1]) : null, weekday: wd };
     })
     .filter((x): x is ByDay => x !== null);
 }

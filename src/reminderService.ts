@@ -54,8 +54,8 @@ export class ReminderService {
       const s = this.plugin.settings;
       if (s.remindersEnabled && s.reminderSound && this.audio?.state !== "running") this.unlockAudio();
     };
-    this.plugin.registerDomEvent(document, "pointerdown", unlock, { capture: true });
-    this.plugin.registerDomEvent(document, "keydown", unlock, { capture: true });
+    this.plugin.registerDomEvent(activeDocument, "pointerdown", unlock, { capture: true });
+    this.plugin.registerDomEvent(activeDocument, "keydown", unlock, { capture: true });
   }
 
   /** On unload: let the audio hardware go. (The interval and listeners are the plugin's to remove.) */
@@ -225,7 +225,7 @@ export class ReminderService {
     const s = this.plugin.settings;
     const lead = relativeLabel(due.kind, due.source, s.reminderLeadMinutes);
 
-    const frag = document.createDocumentFragment();
+    const frag = createFragment();
     const wrap = frag.createDiv({ cls: "brewin-reminder" });
     wrap.createDiv({
       cls: "brewin-reminder-lead",

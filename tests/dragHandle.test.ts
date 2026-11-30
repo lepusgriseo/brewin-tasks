@@ -26,6 +26,8 @@ const docHandlers = new Map<string, Set<Handler>>();
   },
   removeEventListener: (type: string, fn: Handler) => docHandlers.get(type)?.delete(fn),
 };
+// Obsidian's activeDocument: the document of the focused window, which in the main window is document.
+(globalThis as any).activeDocument = (globalThis as any).document;
 // navigator is getter-only in Node; hapticTick() is never exercised here, so leave it.
 
 const { attachLongPressDrag, attachLongPressTap } = await import("../src/dragHandle.ts");

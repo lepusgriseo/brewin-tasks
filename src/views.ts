@@ -118,7 +118,7 @@ export function todayAgenda(
 
     const slots = slotsOf(t);
     if (slots.length) {
-      const day = t.scheduled!;
+      const day = t.scheduled;
       const done = doneTimesOn(t.completeSlots ?? {}, day);
       doneCount += done.length;
       for (const s of slots) {

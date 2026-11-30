@@ -2,6 +2,7 @@ import { App, Modal, Notice, TFile } from "obsidian";
 import { BrewinSettings } from "./settings";
 import { pickDate } from "./datePicker";
 import { createTrip } from "./tripStore";
+import { runAsync } from "./runAsync";
 
 /**
  * Quick-create a new trip note, for linking to an event before the trip note exists yet.
@@ -46,7 +47,7 @@ export class TripCreateModal extends Modal {
     };
     render();
 
-    startBtn.addEventListener("click", async () => {
+    startBtn.addEventListener("click", () => runAsync(async () => {
       const r = await pickDate(this.app, this.start, this.settings.firstDayOfWeek, {
         selectedLabel: "Starts",
         relatedISO: this.end,
@@ -56,9 +57,9 @@ export class TripCreateModal extends Modal {
       this.start = r;
       if (this.end < r) this.end = r;
       render();
-    });
+    }));
 
-    endBtn.addEventListener("click", async () => {
+    endBtn.addEventListener("click", () => runAsync(async () => {
       const r = await pickDate(this.app, this.end, this.settings.firstDayOfWeek, {
         selectedLabel: "Ends",
         relatedISO: this.start,
@@ -71,11 +72,11 @@ export class TripCreateModal extends Modal {
       }
       this.end = r;
       render();
-    });
+    }));
 
     const btns = contentEl.createDiv({ cls: "brewin-capture-buttons" });
     btns.createEl("button", { text: "Cancel" }).addEventListener("click", () => this.close());
-    btns.createEl("button", { text: "Create trip", cls: "mod-cta" }).addEventListener("click", async () => {
+    btns.createEl("button", { text: "Create trip", cls: "mod-cta" }).addEventListener("click", () => runAsync(async () => {
       const destination = this.destination.trim();
       if (!destination) {
         new Notice("Trip needs a destination");
@@ -85,7 +86,7 @@ export class TripCreateModal extends Modal {
       new Notice(`Trip created: ${destination}`);
       this.onCreated(file);
       this.close();
-    });
+    }));
   }
 
   onClose(): void {

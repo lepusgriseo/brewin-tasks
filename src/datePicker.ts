@@ -115,7 +115,7 @@ export class DatePickerModal extends Modal {
       this.view = addMonths(this.view, -1);
       this.render();
     });
-    header.createEl("span", {
+    header.createSpan({
       cls: "brewin-dp-title",
       text: this.view.toLocaleString("default", { month: "long", timeZone: "UTC" }) + " " + this.view.getUTCFullYear(),
       attr: { id: titleId },

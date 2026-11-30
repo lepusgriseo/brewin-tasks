@@ -36,7 +36,7 @@ export class FloatingTimer {
   }
 
   private build(): void {
-    const el = document.body.createDiv({ cls: "brewin-float-timer" });
+    const el = activeDocument.body.createDiv({ cls: "brewin-float-timer" });
     el.setAttr("role", "group");
     el.setAttr("aria-label", "Focus timer");
     const open = el.createEl("button", { cls: "brewin-float-main" });

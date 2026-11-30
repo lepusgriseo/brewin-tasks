@@ -30,6 +30,7 @@ import { ProjectTaskSource } from "./projectTasks";
 import { ProjectSuggestModal } from "./projectSuggestModal";
 import { addChecklistItem, checklistItems, setChecklistItem } from "./checklist";
 import { isSubmitKey } from "./a11y";
+import { runAsync } from "./runAsync";
 
 /** Create-or-edit a task: title + scheduled/due via date-picker + priority + context + repeat. */
 export class CaptureModal extends Modal {
@@ -187,7 +188,7 @@ export class CaptureModal extends Modal {
     titleInput.addEventListener("keydown", (e) => {
       if (!isSubmitKey(e)) return; // not while an IME is still choosing the word
       applyNL(true); // fold the sentence into fields before it's written
-      if (this.title.trim()) this.save();
+      if (this.title.trim()) void this.save();
     });
     // ── Natural language ──
     // The title box doubles as a command line: "Bins out every monday at 7pm @home ~10m".
@@ -263,7 +264,7 @@ export class CaptureModal extends Modal {
     };
     const spanNote = contentEl.createDiv({ cls: "brewin-modal-note brewin-span-note" });
     renderDates();
-    endBtn.addEventListener("click", async () => {
+    endBtn.addEventListener("click", () => runAsync(async () => {
       if (!this.scheduled) {
         new Notice("Give the task a start date first.");
         return;
@@ -282,8 +283,8 @@ export class CaptureModal extends Modal {
         }
       }
       renderDates();
-    });
-    schedBtn.addEventListener("click", async () => {
+    }));
+    schedBtn.addEventListener("click", () => runAsync(async () => {
       const r = await pickDate(this.app, this.scheduled, this.settings.firstDayOfWeek, {
         selectedLabel: "Scheduled",
         relatedISO: this.due,
@@ -295,8 +296,8 @@ export class CaptureModal extends Modal {
         if (this.endDate && (!r || this.endDate <= r)) this.endDate = null;
       }
       renderDates();
-    });
-    dueBtn.addEventListener("click", async () => {
+    }));
+    dueBtn.addEventListener("click", () => runAsync(async () => {
       const r = await pickDate(this.app, this.due, this.settings.firstDayOfWeek, {
         selectedLabel: "Due",
         relatedISO: this.scheduled,
@@ -304,7 +305,7 @@ export class CaptureModal extends Modal {
       });
       if (r !== undefined) this.due = r;
       renderDates();
-    });
+    }));
 
     // Quick schedule shortcuts
     const quick = contentEl.createDiv({ cls: "brewin-capture-quick" });
@@ -591,7 +592,7 @@ export class CaptureModal extends Modal {
       this.repeatEnd = endSel.value as "never" | "on" | "after";
       renderRepeatEnd();
     });
-    untilBtn.addEventListener("click", async () => {
+    untilBtn.addEventListener("click", () => runAsync(async () => {
       const r = await pickDate(this.app, this.repeatUntil, this.settings.firstDayOfWeek, {
         selectedLabel: "Repeat ends",
         relatedISO: this.scheduled,
@@ -599,7 +600,7 @@ export class CaptureModal extends Modal {
       });
       if (r !== undefined) this.repeatUntil = r;
       renderRepeatEnd();
-    });
+    }));
     countInput.addEventListener("input", () => {
       const n = Number(countInput.value);
       this.repeatCount = Number.isFinite(n) && n >= 1 ? Math.floor(n) : 1;
@@ -745,7 +746,7 @@ export class CaptureModal extends Modal {
     renderDeps();
 
     // ── Subtasks ──
-    contentEl.createEl("div", { cls: "brewin-subtasks-label", text: "Subtasks" });
+    contentEl.createDiv({ cls: "brewin-subtasks-label", text: "Subtasks" });
     const existingKids = this.existing ? childrenOf(buildIndex(this.store.getTasks()), this.existing) : [];
     if (existingKids.length) {
       const list = contentEl.createDiv({ cls: "brewin-subtask-list" });
@@ -929,9 +930,9 @@ export class CaptureModal extends Modal {
       asTpl.addEventListener("click", () => this.saveAsTemplate());
     }
     const saveBtn = btns.createEl("button", { text: this.existing ? "Save" : "Add task", cls: "mod-cta" });
-    saveBtn.addEventListener("click", () => this.save());
+    saveBtn.addEventListener("click", () => runAsync(async () => this.save()));
 
-    contentEl.createEl("div", {
+    contentEl.createDiv({
       cls: "brewin-capture-hint",
       text: this.existing ? "Edit any field, then Save" : "Enter to add · ⌘/Ctrl+Enter also works",
     });
@@ -1044,7 +1045,7 @@ export class CaptureModal extends Modal {
       placeholder: "Prep work bag, Weekly review…",
       initial: this.title.trim(),
       cta: "Save template",
-      onSubmit: async (name) => {
+      onSubmit: (name) => runAsync(async () => {
         const r = this.remindFields();
         const text = templateNoteFromTask(name, {
           title: this.title.trim() || name,
@@ -1062,7 +1063,7 @@ export class CaptureModal extends Modal {
         await lib.save(name, text);
         new Notice(`Template saved: ${name}. It needs a reload to get its own command.`);
         this.rerender();
-      },
+      }),
     }).open();
   }
 
@@ -1133,7 +1134,7 @@ export class CaptureModal extends Modal {
         };
         new RecurrenceScopeModal(
           this.app,
-          async (scope) => {
+          (scope) => runAsync(async () => {
             if (!scope) return; // cancelled — leave the task modal open
             if (scope === "all") {
               // The only scope that stays on the SAME note — rename/body/subtasks still apply.
@@ -1161,7 +1162,7 @@ export class CaptureModal extends Modal {
               );
             }
             this.onCreated();
-          },
+          }),
           {
             title: "Edit recurring task",
             prompt: `"${existingTask.title}" repeats. Apply this change to…`,
@@ -1294,18 +1295,19 @@ export class CaptureModal extends Modal {
 
   /** Make an attribute — checked against the notes' properties first — and put it on this task. */
   private newAttribute(host: HTMLElement): void {
-    new AttributeModal(this.app, this.settings, async (attr) => {
+    new AttributeModal(this.app, this.settings, (attr) => runAsync(async () => {
       this.settings.attributes.push(attr);
       await CaptureModal.saveSettings?.();
       this.attrShown.add(attr.key);
       this.attrTouched.add(attr.key);
       // A property this note already had shows its value at once.
-      const fm = this.existing ? (this.app.metadataCache.getFileCache(this.app.vault.getAbstractFileByPath(this.existing.path) as TFile)?.frontmatter as Record<string, unknown> | undefined) : undefined;
+      const existingFile = this.existing ? this.app.vault.getAbstractFileByPath(this.existing.path) : null;
+      const fm = existingFile instanceof TFile ? this.app.metadataCache.getFileCache(existingFile)?.frontmatter : undefined;
       const v = fm ? readAttr(attr, fm[attr.key]) : null;
       if (v !== null) this.attrValues[attr.key] = v;
       new Notice(`“${attr.label}” added — every task's window now offers it.`);
       this.renderAttrs(host);
-    }).open();
+    })).open();
   }
 
   private attrRow(host: HTMLElement, a: TaskAttribute): void {
@@ -1343,14 +1345,14 @@ export class CaptureModal extends Modal {
               title: `A new choice for ${a.label}`,
               placeholder: "very high",
               cta: "Add",
-              onSubmit: async (text) => {
+              onSubmit: (text) => runAsync(async () => {
                 const choice = text.trim();
                 if (!choice) return;
                 if (!(a.options ?? []).includes(choice)) a.options = [...(a.options ?? []), choice];
                 await CaptureModal.saveSettings?.();
                 set(choice);
                 this.renderAttrs(host);
-              },
+              }),
             }).open();
           });
         });
@@ -1415,18 +1417,18 @@ export class CaptureModal extends Modal {
     // Don't hop back to a parent window after deleting.
     this.returnTo = undefined;
     this.close();
-    new DeleteTaskModal(this.app, task.title, kids.length, async (choice) => {
+    new DeleteTaskModal(this.app, task.title, kids.length, (choice) => runAsync(async () => {
       if (!choice) return;
       const n = await this.store.deleteTask(task, choice === "with-subtasks");
       new Notice(`Deleted ${n} task${n === 1 ? "" : "s"}.`);
       this.onCreated();
-    }).open();
+    })).open();
   }
 
   private openNote(): void {
     if (!this.existing) return;
     const f = this.app.vault.getAbstractFileByPath(this.existing.path);
-    if (f instanceof TFile) this.app.workspace.getLeaf(false).openFile(f);
+    if (f instanceof TFile) void this.app.workspace.getLeaf(false).openFile(f);
     this.close();
   }
 

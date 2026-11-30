@@ -8,6 +8,7 @@ import { dayClose } from "./planDay";
 import { longDay } from "./planDayModal";
 import { shiftISO, todayISO } from "./dates";
 import { restoreFocus, saveFocus } from "./a11y";
+import { runAsync } from "./runAsync";
 
 export class ShutdownModal extends Modal {
   private readonly today = todayISO();
@@ -49,7 +50,7 @@ export class ShutdownModal extends Modal {
     const unanswered = open.filter((t) => !this.answered.has(t.path));
     if (unanswered.length > 1) {
       const all = body.createEl("button", { cls: "brewin-chip-mini", text: "All to tomorrow", attr: { "data-focus": "all" } });
-      all.addEventListener("click", async () => {
+      all.addEventListener("click", () => runAsync(async () => {
         const tomorrow = shiftISO(this.today, 1) ?? this.today;
         await this.plugin.act(async () => {
           const n = await this.plugin.store.bulkReschedule(unanswered, tomorrow);
@@ -57,7 +58,7 @@ export class ShutdownModal extends Modal {
         });
         for (const t of unanswered) this.answered.set(t.path, "tomorrow");
         this.draw();
-      });
+      }));
     }
     for (const t of open) {
       const row = body.createDiv({ cls: "brewin-plan-row" });
@@ -70,14 +71,14 @@ export class ShutdownModal extends Modal {
       }
       const btns = row.createDiv({ cls: "brewin-plan-btns" });
       const act = (label: string, said: string, fn: () => Promise<unknown>) =>
-        btns.createEl("button", { text: label, cls: "brewin-chip-mini", attr: { "aria-label": `${label}: ${t.title}`, "data-focus": `open:${label}:${t.path}` } }).addEventListener("click", async () => {
+        btns.createEl("button", { text: label, cls: "brewin-chip-mini", attr: { "aria-label": `${label}: ${t.title}`, "data-focus": `open:${label}:${t.path}` } }).addEventListener("click", () => runAsync(async () => {
           await this.plugin.act(async () => {
             await fn();
             return `“${t.title}” → ${said}`;
           });
           this.answered.set(t.path, said);
           this.draw();
-        });
+        }));
       if (!t.recurrence) act("Tomorrow", "tomorrow", () => this.plugin.store.setScheduled(t, shiftISO(this.today, 1)));
       if (!t.recurrence) act("Someday", "Someday", () => this.plugin.store.setStatus(t, "someday"));
       btns.createEl("button", { text: "Leave it", cls: "brewin-chip-mini", attr: { "aria-label": `Leave “${t.title}” as it is` } }).addEventListener("click", () => {

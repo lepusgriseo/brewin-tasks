@@ -24,6 +24,7 @@ import { CAL_BINDINGS, calKey, isTyping } from "./keys";
 import { KeysModal } from "./keysModal";
 import { CalendarItem, EventItem, Task } from "./types";
 import type BrewinTasksPlugin from "./main";
+import { runAsync } from "./runAsync";
 
 export const CALENDAR_VIEW_TYPE = "brewin-calendar";
 
@@ -269,7 +270,7 @@ export class CalendarView extends ItemView {
     const nav = bar.createDiv({ cls: "brewin-cal-nav" });
     const unit = this.view === "month" ? "month" : this.view === "week" ? "week" : this.view === "3day" ? "three days" : "day";
     nav.createEl("button", { text: "‹", attr: { "aria-label": `Previous ${unit}`, "data-focus": "cal:prev" } }).addEventListener("click", () => this.step(-1));
-    nav.createEl("button", { text: "Today", attr: { "data-focus": "cal:today" } }).addEventListener("click", () => { this.anchor = todayISO(); this.render(); });
+    nav.createEl("button", { text: "Today", attr: { "data-focus": "cal:today" } }).addEventListener("click", () => { this.anchor = todayISO(); void this.render(); });
     nav.createEl("button", { text: "›", attr: { "aria-label": `Next ${unit}`, "data-focus": "cal:next" } }).addEventListener("click", () => this.step(1));
     bar.createSpan({ cls: "brewin-cal-title", text: viewTitle(this.view, this.anchor, this.plugin.settings.firstDayOfWeek) });
 
@@ -281,7 +282,7 @@ export class CalendarView extends ItemView {
     views.forEach(([v, label]) => {
       const b = seg.createEl("button", { text: label, cls: this.view === v ? "active" : "", attr: { "data-focus": `cal:view:${v}` } });
       b.setAttr("aria-pressed", String(this.view === v));
-      b.addEventListener("click", () => { this.view = v; this.render(); });
+      b.addEventListener("click", () => { this.view = v; void this.render(); });
     });
     // Grid resolution — only meaningful where there's an hour grid to zoom.
     if (this.view !== "month") {
@@ -291,11 +292,11 @@ export class CalendarView extends ItemView {
         zoom.createEl("option", { text: m === 60 ? "1 hour" : `${m} min`, value: String(m) })
       );
       zoom.value = String(this.slotMinutes);
-      zoom.addEventListener("change", async () => {
+      zoom.addEventListener("change", () => runAsync(async () => {
         this.plugin.settings.timeSlotMinutes = Number(zoom.value) as 60 | 30 | 15;
         await this.plugin.saveSettings();
-        this.render();
-      });
+        void this.render();
+      }));
     }
 
     // On a phone the colour legend took three rows before the calendar began; it folds behind a
@@ -307,7 +308,7 @@ export class CalendarView extends ItemView {
       filter.setAttr("aria-expanded", String(this.legendOpen));
       filter.addEventListener("click", () => {
         this.legendOpen = !this.legendOpen;
-        this.render();
+        void this.render();
       });
     }
     const archiveBtn = right.createEl("button", { text: "🗄", cls: "brewin-cal-archive" });
@@ -328,7 +329,7 @@ export class CalendarView extends ItemView {
 
   private step(dir: number): void {
     this.anchor = stepAnchor(this.view, this.anchor, dir);
-    this.render();
+    void this.render();
   }
 
   /**
@@ -360,11 +361,11 @@ export class CalendarView extends ItemView {
       e.stopPropagation(); // don't also collapse the panel
       void this.plugin.activateTime();
     });
-    head.addEventListener("click", async () => {
+    head.addEventListener("click", () => runAsync(async () => {
       s.timePanelOpen = !s.timePanelOpen;
       await this.plugin.saveSettings();
-      this.render();
-    });
+      void this.render();
+    }));
 
     if (!s.timePanelOpen) return;
     const body = wrap.createDiv({ cls: "brewin-time-panel-body" });
@@ -410,11 +411,11 @@ export class CalendarView extends ItemView {
       open: s.monthTasksOpen,
       openLabel: "🗓 This month",
       name: "this month's tasks",
-      toggle: async () => {
+      toggle: () => runAsync(async () => {
         s.monthTasksOpen = !s.monthTasksOpen;
         await this.plugin.saveSettings();
-        this.render();
-      },
+        void this.render();
+      }),
       fallbackBucket: { kind: "month", key: month },
       sections,
     });
@@ -439,11 +440,11 @@ export class CalendarView extends ItemView {
       open: s.weekTasksOpen,
       openLabel: "🗓 This week",
       name: "this week's tasks",
-      toggle: async () => {
+      toggle: () => runAsync(async () => {
         s.weekTasksOpen = !s.weekTasksOpen;
         await this.plugin.saveSettings();
-        this.render();
-      },
+        void this.render();
+      }),
       fallbackBucket: { kind: "week", key: week },
       sections: [
         {
@@ -535,11 +536,11 @@ export class CalendarView extends ItemView {
       openLabel: "🧭 To plan",
       name: "the tasks to plan",
       cls: "brewin-plan-panel",
-      toggle: async () => {
+      toggle: () => runAsync(async () => {
         s.planPanelOpen = !s.planPanelOpen;
         await this.plugin.saveSettings();
-        this.render();
-      },
+        void this.render();
+      }),
       fallbackBucket: null,
       sections,
     });
@@ -651,7 +652,7 @@ export class CalendarView extends ItemView {
       h.setAttr("aria-label", `${isOpen ? "Collapse" : "Expand"} ${sec.label} (${openCount} open)`);
       const toggle = () => {
         this.sectionOpen.set(sec.key, !isOpen);
-        this.render();
+        void this.render();
       };
       h.addEventListener("click", toggle);
       h.addEventListener("keydown", (e: KeyboardEvent) => {
@@ -700,7 +701,7 @@ export class CalendarView extends ItemView {
     const cb = row.createEl("input", { type: "checkbox", attr: { "data-focus": `check:${task.path}` } });
     cb.checked = done;
     cb.setAttr("aria-label", done ? `Reopen “${task.title}”` : `Complete “${task.title}”`);
-    cb.addEventListener("click", async (e) => {
+    cb.addEventListener("click", (e) => runAsync(async () => {
       e.stopPropagation();
       e.preventDefault();
       await this.plugin.act(async () => {
@@ -711,15 +712,15 @@ export class CalendarView extends ItemView {
         const res = await this.plugin.store.complete(task);
         return res.ok ? `✓ “${task.title}”` : `Can't complete “${task.title}” — ${completionRefusal(res)}.`;
       });
-      this.render();
-    });
+      void this.render();
+    }));
 
     const title = pressable(row.createDiv({ cls: "brewin-caltask-title", text: task.title }));
     title.setAttr("data-focus", `title:${task.path}`);
     title.addEventListener("click", () => {
       // A draggable row's click can be the tail of a press-and-hold drop — swallow that one.
       if (dragItem && this.consumeClick()) return;
-      new CaptureModal(this.app, this.plugin.store, this.plugin.settings, () => this.render(), task).open();
+      new CaptureModal(this.app, this.plugin.store, this.plugin.settings, () => runAsync(async () => this.render()), task).open();
     });
 
     if (dragItem) this.makeDraggable(row, dragItem);
@@ -735,7 +736,7 @@ export class CalendarView extends ItemView {
     const toggle = async (mutate: () => void) => {
       mutate();
       await this.plugin.saveSettings();
-      this.render();
+      void this.render();
     };
 
     // Layer toggles
@@ -744,7 +745,7 @@ export class CalendarView extends ItemView {
       item.createSpan({ cls: "brewin-legend-glyph", text: glyph, attr: { "aria-hidden": "true" } });
       item.createSpan({ text: label });
       pressable(item, { label: `${label} on the calendar`, pressed: on });
-      item.addEventListener("click", () => toggle(flip));
+      item.addEventListener("click", () => runAsync(async () => toggle(flip)));
     };
     layer("Tasks", "●", s.showTasksOnCalendar, () => (s.showTasksOnCalendar = !s.showTasksOnCalendar));
     layer("Events", "▮", s.showEventsOnCalendar, () => (s.showEventsOnCalendar = !s.showEventsOnCalendar));
@@ -759,12 +760,11 @@ export class CalendarView extends ItemView {
       item.createSpan({ cls: "brewin-legend-swatch" }).style.background = c.color;
       item.createSpan({ text: c.name });
       pressable(item, { label: `${c.name} events`, pressed: !hidden });
-      item.addEventListener("click", () =>
-        toggle(() => {
+      item.addEventListener("click", () => runAsync(async () => toggle(() => {
           const set = new Set(s.hiddenCategories);
           set.has(c.name) ? set.delete(c.name) : set.add(c.name);
           s.hiddenCategories = [...set];
-        })
+        }))
       );
     }
   }
@@ -795,7 +795,7 @@ export class CalendarView extends ItemView {
         if (iso === today) cell.addClass("istoday");
         const head = cell.createDiv({ cls: "brewin-month-daynum", text: String(day.getUTCDate()), attr: { "data-focus": `day:${iso}` } });
         pressable(head, { label: `${day.toLocaleDateString(undefined, { weekday: "long", day: "numeric", month: "long", timeZone: "UTC" })}${iso === today ? ", today" : ""} — open the day` });
-        head.addEventListener("click", () => { this.view = "day"; this.anchor = iso; this.render(); });
+        head.addEventListener("click", () => { this.view = "day"; this.anchor = iso; void this.render(); });
         // Monday cell → the ISO week number ("W37"), tucked top-left; click opens that week.
         if (day.getUTCDay() === 1) {
           const wnum = isoWeekOf(iso).slice(6); // "37" | "07"
@@ -805,7 +805,7 @@ export class CalendarView extends ItemView {
             e.stopPropagation();
             this.view = "week";
             this.anchor = iso;
-            this.render();
+            void this.render();
           });
         }
         cell.addEventListener("dblclick", () => this.newEvent(iso));
@@ -818,7 +818,7 @@ export class CalendarView extends ItemView {
         const items = (byDay.get(iso) ?? []).filter(isChipItem);
         items.forEach((it) => itemsWrap.appendChild(this.chip(it)));
         const more = pressable(itemsWrap.createDiv({ cls: "brewin-month-more brewin-hidden" }));
-        more.addEventListener("click", () => { this.view = "day"; this.anchor = iso; this.render(); });
+        more.addEventListener("click", () => { this.view = "day"; this.anchor = iso; void this.render(); });
       }
 
       if (segs.length) {
@@ -845,7 +845,7 @@ export class CalendarView extends ItemView {
     const cells = Array.from(wrap.querySelectorAll<HTMLElement>(".brewin-month-items"));
     for (const itemsWrap of cells) {
       const chips = Array.from(itemsWrap.children).filter(
-        (c): c is HTMLElement => c instanceof HTMLElement && c.hasClass("brewin-chip-item")
+        (c): c is HTMLElement => c.instanceOf(HTMLElement) && c.hasClass("brewin-chip-item")
       );
       const more = itemsWrap.querySelector<HTMLElement>(".brewin-month-more");
       if (!chips.length) continue;
@@ -939,7 +939,7 @@ export class CalendarView extends ItemView {
     el.addEventListener("click", (e) => {
       e.stopPropagation();
       if (this.consumeClick()) return;
-      else if (it.kind === "project" || it.kind === "note") void this.plugin.openStepAt(it.path, it.line ?? 0, () => this.render());
+      else if (it.kind === "project" || it.kind === "note") void this.plugin.openStepAt(it.path, it.line ?? 0, () => runAsync(async () => this.render()));
       else if (it.kind === "training") void this.plugin.openTraining(it);
       else if (it.kind === "birthday") void this.plugin.openPath(it.path);
       else if (it.kind === "external") this.plugin.openExternal(it);
@@ -968,7 +968,7 @@ export class CalendarView extends ItemView {
       pressable(h, { label: `${d.toLocaleDateString(undefined, { weekday: "long", day: "numeric", month: "long", timeZone: "UTC" })}${iso === today ? ", today" : ""} — open the day` });
       h.createDiv({ cls: "brewin-tg-dow", text: d.toLocaleString("default", { weekday: "short", timeZone: "UTC" }) });
       h.createDiv({ cls: "brewin-tg-date", text: String(d.getUTCDate()) });
-      h.addEventListener("click", () => { this.view = "day"; this.anchor = iso; this.render(); });
+      h.addEventListener("click", () => { this.view = "day"; this.anchor = iso; void this.render(); });
     }
 
     // All-day band: spanning event bars overlaid on per-day task/habit chips.
@@ -998,9 +998,9 @@ export class CalendarView extends ItemView {
     const toggle = async () => {
       this.plugin.settings.allDayOpen = !this.plugin.settings.allDayOpen;
       await this.plugin.saveSettings();
-      this.render();
+      void this.render();
     };
-    alldayGutter.addEventListener("click", toggle);
+    alldayGutter.addEventListener("click", () => runAsync(toggle));
     alldayGutter.addEventListener("keydown", (e: KeyboardEvent) => {
       if (e.key === "Enter" || e.key === " ") {
         e.preventDefault();
@@ -1027,7 +1027,7 @@ export class CalendarView extends ItemView {
       // A thin strip rather than nothing, so the row stays visible and tappable.
       // Deliberately NOT a drop target: collapsed, there's no column under the pointer to
       // say which day was meant, and silently dropping onto the first day would be wrong.
-      allday.createDiv({ cls: "brewin-tg-allday-stub" }).addEventListener("click", toggle);
+      allday.createDiv({ cls: "brewin-tg-allday-stub" }).addEventListener("click", () => runAsync(toggle));
     }
 
     // Scrollable hour grid, drawn one row per slot at the chosen resolution.
@@ -1164,7 +1164,7 @@ export class CalendarView extends ItemView {
         block.removeClass("brewin-resizing");
         this.suppressClickUntil = Date.now() + CLICK_AFTER_DROP_MS;
         if (keep) void this.resizeTo(it, formatHM(end));
-        else this.render();
+        else void this.render();
       };
       const up = () => finish(true);
       const cancel = () => finish(false);
@@ -1184,14 +1184,14 @@ export class CalendarView extends ItemView {
       if (task.recurrence) {
         new RecurrenceScopeModal(
           this.app,
-          async (scope) => {
+          (scope) => runAsync(async () => {
             if (!scope) return void this.render();
             await this.plugin.act(async () => {
               await this.plugin.store.applyRecurringEdit(task, it.date, scope, { ...this.taskFields(task, it.date), startTime: start, endTime: end });
               return `“${task.title}” now ends at ${end}${scope === "single" ? " — this time only" : ""}`;
             });
-            this.render();
-          },
+            void this.render();
+          }),
           { title: "Change a repeating task", prompt: `“${task.title}” repeats. Which occurrences should end at ${end}?` }
         ).open();
         return;
@@ -1210,7 +1210,7 @@ export class CalendarView extends ItemView {
       if (ev.recurrence) {
         new RecurrenceScopeModal(
           this.app,
-          async (scope) => {
+          (scope) => runAsync(async () => {
             if (!scope) return void this.render();
             await this.plugin.act(async () => {
               await this.plugin.events.applyRecurringEdit(ev, it.date, scope, {
@@ -1225,8 +1225,8 @@ export class CalendarView extends ItemView {
               });
               return `“${ev.title}” now ends at ${end}${scope === "single" ? " — this time only" : ""}`;
             });
-            this.render();
-          },
+            void this.render();
+          }),
           { title: "Change a repeating event", prompt: `“${ev.title}” repeats. Which occurrences should end at ${end}?` }
         ).open();
         return;
@@ -1236,7 +1236,7 @@ export class CalendarView extends ItemView {
         return `“${ev.title}” now ends at ${end}`;
       });
     }
-    this.render();
+    void this.render();
   }
 
   /**
@@ -1382,7 +1382,7 @@ export class CalendarView extends ItemView {
         await this.plugin.store.backToInbox({ ...task, week: null, month: null });
         return `“${task.title}” is back in the inbox`;
       });
-      this.render();
+      void this.render();
       return;
     }
 
@@ -1396,7 +1396,7 @@ export class CalendarView extends ItemView {
       await this.plugin.act(async () =>
         (await new ProjectTaskSource(this.app, this.plugin.settings).setDate(step, "scheduled", date)) ? `“${step.text}” → ${shortDate(date)}` : null
       );
-      this.render();
+      void this.render();
       return;
     }
 
@@ -1440,7 +1440,7 @@ export class CalendarView extends ItemView {
         await this.plugin.store.setScheduled(task, date);
         return `“${task.title}” → ${shortDate(date)}`;
       });
-      this.render();
+      void this.render();
       return;
     } else if (item.kind === "event") {
       const ev = this.plugin.events.getByPath(item.path);
@@ -1469,7 +1469,7 @@ export class CalendarView extends ItemView {
             ? `“${ev.title}” → ${shortDate(date)}, all day`
             : `“${ev.title}” → ${shortDate(date)}`;
       });
-      this.render();
+      void this.render();
       return;
     }
   }
@@ -1504,7 +1504,7 @@ export class CalendarView extends ItemView {
       });
       return `“${task.title}” → this ${kind}`;
     });
-    this.render();
+    void this.render();
   }
 
   /**
@@ -1530,7 +1530,7 @@ export class CalendarView extends ItemView {
 
     new RecurrenceScopeModal(
       this.app,
-      async (scope) => {
+      (scope) => runAsync(async () => {
         if (!scope) return; // dismissed — leave the series untouched
         await this.plugin.act(async () => {
           await this.plugin.events.applyRecurringEdit(ev, occurrenceISO, scope, {
@@ -1549,8 +1549,8 @@ export class CalendarView extends ItemView {
               ? `“${ev.title}” and later occurrences moved to ${shortDate(newDate)}`
               : `Every “${ev.title}” moved`;
         });
-        this.render();
-      },
+        void this.render();
+      }),
       {
         title: "Move recurring event",
         prompt: `"${ev.title}" repeats. Which occurrences should move to ${newDate}?`,
@@ -1594,7 +1594,7 @@ export class CalendarView extends ItemView {
 
     new RecurrenceScopeModal(
       this.app,
-      async (scope) => {
+      (scope) => runAsync(async () => {
         if (!scope) return; // dismissed — leave the series untouched
         await this.plugin.act(async () => {
           await this.plugin.store.applyRecurringEdit(task, occurrenceISO, scope, fields);
@@ -1604,8 +1604,8 @@ export class CalendarView extends ItemView {
               ? `“${task.title}” and later occurrences moved to ${shortDate(newDate)}`
               : `Every “${task.title}” moved`;
         });
-        this.render();
-      },
+        void this.render();
+      }),
       {
         title: "Move recurring task",
         prompt: `"${task.title}" repeats. Which occurrences should move to ${newDate}?`,
@@ -1640,7 +1640,7 @@ export class CalendarView extends ItemView {
   }
 
   private newEvent(dateISO: string): void {
-    new EventModal(this.app, this.plugin.events, this.plugin.settings, () => this.render(), dateISO)
+    new EventModal(this.app, this.plugin.events, this.plugin.settings, () => runAsync(async () => this.render()), dateISO)
       .withTemplateLibrary(this.plugin.templates)
       .open();
   }
@@ -1680,7 +1680,7 @@ export class CalendarView extends ItemView {
         .setTitle(`New task · ${label}`)
         .setIcon("check-circle")
         .onClick(() =>
-          new CaptureModal(this.app, this.plugin.store, this.plugin.settings, () => this.render(), undefined, undefined, {
+          new CaptureModal(this.app, this.plugin.store, this.plugin.settings, () => runAsync(async () => this.render()), undefined, undefined, {
             scheduled: dateISO,
             startTime: time ?? undefined,
             endTime: end ?? undefined,
@@ -1694,7 +1694,7 @@ export class CalendarView extends ItemView {
         .setTitle(`New event · ${label}`)
         .setIcon("calendar")
         .onClick(() =>
-          new EventModal(this.app, this.plugin.events, this.plugin.settings, () => this.render(), dateISO, undefined, time ?? undefined, end ?? undefined)
+          new EventModal(this.app, this.plugin.events, this.plugin.settings, () => runAsync(async () => this.render()), dateISO, undefined, time ?? undefined, end ?? undefined)
             .withTemplateLibrary(this.plugin.templates)
             .open()
         )
@@ -1717,13 +1717,13 @@ export class CalendarView extends ItemView {
     if (item.kind === "event") this.openEventByPath(item.path, item.date);
     else if (item.kind === "task") {
       const t = this.plugin.store.getByPath(item.path);
-      if (t) new CaptureModal(this.app, this.plugin.store, this.plugin.settings, () => this.render(), t).open();
+      if (t) new CaptureModal(this.app, this.plugin.store, this.plugin.settings, () => runAsync(async () => this.render()), t).open();
     }
   }
 
   private openEventByPath(path: string, occurrenceISO?: string): void {
     const ev = this.plugin.events.getByPath(path);
-    if (ev) new EventModal(this.app, this.plugin.events, this.plugin.settings, () => this.render(), ev, occurrenceISO).open();
+    if (ev) new EventModal(this.app, this.plugin.events, this.plugin.settings, () => runAsync(async () => this.render()), ev, occurrenceISO).open();
   }
 
   /** Right-click an event on the calendar → edit, open its note, or delete it. */
@@ -1755,12 +1755,12 @@ export class CalendarView extends ItemView {
     e.preventDefault();
     const menu = new Menu();
     menu.addItem((i) =>
-      i.setTitle("Edit task…").setIcon("pencil").onClick(() => new CaptureModal(this.app, this.plugin.store, this.plugin.settings, () => this.render(), task, undefined, undefined, dateISO).open())
+      i.setTitle("Edit task…").setIcon("pencil").onClick(() => new CaptureModal(this.app, this.plugin.store, this.plugin.settings, () => runAsync(async () => this.render()), task, undefined, undefined, dateISO).open())
     );
     menu.addItem((i) => i.setTitle("Open note").setIcon("file").onClick(() => this.openNote(path)));
     if (!task.recurrence || dateISO === currentOccurrenceISO(task)) {
       menu.addSeparator();
-      this.plugin.addPostponeItems(menu, task, () => this.render());
+      this.plugin.addPostponeItems(menu, task, () => runAsync(async () => this.render()));
     }
     menu.showAtMouseEvent(e);
   }
@@ -1773,15 +1773,15 @@ export class CalendarView extends ItemView {
         await work();
         return msg;
       });
-      this.render();
+      void this.render();
     };
     if (ev.recurrence) {
       new RecurrenceScopeModal(
         this.app,
-        async (scope) => {
+        (scope) => runAsync(async () => {
           if (!scope) return;
           await finish(scope === "all" ? `Deleted “${ev.title}”` : `Updated “${ev.title}”`, () => this.plugin.events.deleteOccurrence(ev, occurrenceISO, scope));
-        },
+        }),
         {
           title: "Delete recurring event",
           prompt: "Which occurrences should be deleted?",
@@ -1848,11 +1848,11 @@ export class CalendarView extends ItemView {
       if (wasDone) return `${slot} unticked — “${task.title}”`;
       return before.done + 1 >= before.total ? `“${task.title}” done for the day` : `${slot} ticked — “${task.title}”`;
     });
-    this.render();
+    void this.render();
   }
 
   private openNote(path: string): void {
     const f = this.app.vault.getAbstractFileByPath(path);
-    if (f instanceof TFile) this.app.workspace.getLeaf(false).openFile(f);
+    if (f instanceof TFile) void this.app.workspace.getLeaf(false).openFile(f);
   }
 }

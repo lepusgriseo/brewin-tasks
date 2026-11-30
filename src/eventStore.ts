@@ -46,7 +46,7 @@ export class EventStore {
     const folder = this.settings.eventsFolder;
     const out: EventItem[] = [];
     for (const file of notesIn(this.app, folder)) {
-      const fm = this.app.metadataCache.getFileCache(file)?.frontmatter as Record<string, unknown> | undefined;
+      const fm = this.app.metadataCache.getFileCache(file)?.frontmatter;
       if (!fm || fm.date == null) continue;
       const ev = eventFromFrontmatter(fm, file.path, file.basename, folder, this.settings.eventsArchiveFolder);
       ev.tripPath = this.resolveTripPath(ev.trip, file.path);
@@ -110,7 +110,7 @@ export class EventStore {
   sessionEvents(taskPath: string, session: string): TFile[] {
     const folder = this.settings.eventsFolder;
     return notesIn(this.app, folder).filter((file) => {
-      const fm = this.app.metadataCache.getFileCache(file)?.frontmatter as Record<string, unknown> | undefined;
+      const fm = this.app.metadataCache.getFileCache(file)?.frontmatter;
       if (!fm || fm.task_session !== session || typeof fm.task !== "string") return false;
       const link = fm.task.replace(/^\[\[|\]\]$/g, "").split("|")[0];
       return this.app.metadataCache.getFirstLinkpathDest(link, file.path)?.path === taskPath;

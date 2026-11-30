@@ -52,7 +52,7 @@ export function eventFromFrontmatter(
   // came from, so the real category survives for time reporting.
   const archived = !!archiveFolder && path.startsWith(archiveFolder + "/");
   const category = archived ? ARCHIVED : categoryFromPath(path, eventsFolder);
-  const originalCategory = archived ? categoryFromPath(path, archiveFolder!) : category;
+  const originalCategory = archived ? categoryFromPath(path, archiveFolder) : category;
   return {
     path,
     title: typeof fm.title === "string" && fm.title.trim() ? fm.title.trim() : basename,

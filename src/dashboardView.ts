@@ -84,6 +84,7 @@ import {
   weekTaskReview,
 } from "./views";
 import { CalendarItem, Task } from "./types";
+import { runAsync } from "./runAsync";
 
 export const BREWIN_VIEW_TYPE = "brewin-tasks-dashboard";
 
@@ -245,7 +246,7 @@ export class DashboardView extends ItemView {
     const mainScroll = this.mainEl?.scrollTop ?? 0;
     const menuScroll = this.menuEl?.querySelector(".brewin-menu-scroll")?.scrollTop ?? 0;
     const active = root.doc.activeElement;
-    const typing = active instanceof HTMLInputElement && active.classList.contains("brewin-search") && root.contains(active) ? active.selectionStart : null;
+    const typing = !!active && active.instanceOf(HTMLInputElement) && active.classList.contains("brewin-search") && root.contains(active) ? active.selectionStart : null;
     // Where the keyboard was — this redraw follows every tick, and used to drop focus to the page.
     const focus = typing === null ? saveFocus(root) : null;
 
@@ -459,7 +460,7 @@ export class DashboardView extends ItemView {
         }
       }
     });
-    this.render();
+    void this.render();
   }
 
   /** One of the user's attributes, by key. */
@@ -531,7 +532,7 @@ export class DashboardView extends ItemView {
   private newTask(): void {
     this.setMenuOpen(false);
     const proj = this.project ? this.projects.find((p) => p.path === this.project) : undefined;
-    new CaptureModal(this.app, this.plugin.store, this.plugin.settings, () => this.render())
+    new CaptureModal(this.app, this.plugin.store, this.plugin.settings, () => runAsync(async () => this.render()))
       .withPreset({
         project: proj ? { link: toWikilink(proj.name), name: proj.name } : null,
         contexts: this.contextFilter ? [this.contextFilter] : [],
@@ -612,11 +613,11 @@ export class DashboardView extends ItemView {
         b.setAttr("aria-label", name);
         b.setAttr("aria-pressed", String(current === value));
         b.setAttr("data-focus", `layout:${value}`);
-        b.addEventListener("click", async () => {
+        b.addEventListener("click", () => runAsync(async () => {
           this.plugin.settings.layouts[this.view] = value;
           await this.plugin.saveSettings();
-          this.render();
-        });
+          void this.render();
+        }));
       });
       // The columns picker: in the title bar, or on a phone in the row under it, where there's room.
       if (current === "board" && this.view !== "projects") boardPicker = (parent: HTMLElement) => {
@@ -624,11 +625,11 @@ export class DashboardView extends ItemView {
         pick.setAttr("aria-label", "Board columns");
         for (const f of boardFields(this.plugin.settings.attributes, this.view === "week")) pick.createEl("option", { text: `Columns: ${f.label}`, value: f.field });
         pick.value = this.boardField();
-        pick.addEventListener("change", async () => {
+        pick.addEventListener("change", () => runAsync(async () => {
           this.plugin.settings.boardBy[this.view] = pick.value;
           await this.plugin.saveSettings();
           void this.renderBody();
-        });
+        }));
       };
       if (boardPicker && !Platform.isPhone) boardPicker(actions);
     }
@@ -639,7 +640,7 @@ export class DashboardView extends ItemView {
     selBtn.addEventListener("click", () => {
       this.selecting = !this.selecting;
       if (!this.selecting) this.selected.clear();
-      this.render();
+      void this.render();
     });
     // A narrow desktop pane has neither the menu's ＋ in view nor the phone's floating one.
     if (this.drawer && !Platform.isPhone) {
@@ -904,13 +905,13 @@ export class DashboardView extends ItemView {
       this.redrawMenu();
     });
     if (editing) {
-      foot.createEl("button", { cls: "brewin-menu-edit-btn", text: "Reset" }).addEventListener("click", async () => {
+      foot.createEl("button", { cls: "brewin-menu-edit-btn", text: "Reset" }).addEventListener("click", () => runAsync(async () => {
         s.menuOrder = [];
         s.menuHidden = [];
         s.menuFolded = [];
         await this.plugin.saveSettings();
         this.redrawMenu();
-      });
+      }));
     }
     if (!this.drawer) {
       const rail = s.menuCollapsed;
@@ -1053,12 +1054,12 @@ export class DashboardView extends ItemView {
         const b = ctl.createEl("button", { cls: "clickable-icon" });
         setIcon(b, icon);
         b.setAttr("aria-label", tip);
-        b.addEventListener("click", async (e) => {
+        b.addEventListener("click", (e) => runAsync(async () => {
           e.stopPropagation();
           s.menuOrder = moveView(s.menuOrder, view, delta);
           await this.plugin.saveSettings();
           this.redrawMenu();
-        });
+        }));
       });
     }
     this.hideButton(ctl, key, false, view);
@@ -1070,7 +1071,7 @@ export class DashboardView extends ItemView {
     const b = parent.createEl("button", { cls: "clickable-icon brewin-menu-eye" + (inHeader ? " is-in-header" : "") });
     setIcon(b, hidden ? "eye-off" : "eye");
     b.setAttr("aria-label", hidden ? "Show in the menu" : "Hide from the menu");
-    b.addEventListener("click", async (e) => {
+    b.addEventListener("click", (e) => runAsync(async () => {
       e.stopPropagation();
       if (view && !canHideView(s.menuHidden, view)) {
         new Notice("Keep at least one view in the menu.");
@@ -1079,7 +1080,7 @@ export class DashboardView extends ItemView {
       s.menuHidden = toggleHidden(s.menuHidden, key);
       await this.plugin.saveSettings();
       this.redrawMenu();
-    });
+    }));
   }
 
   /** Edit mode for a saved filter: rename it, point it at what's showing now, or delete it. */
@@ -1130,7 +1131,7 @@ export class DashboardView extends ItemView {
       body: "Keeps the view, project, context and search together under one name in the menu.",
       initial: suggestFilterName(state, projectName, this.flag(state.flag)?.label ?? null, this.attrFilterLabel(state.attr)),
       cta: "Save",
-      onSubmit: async (name) => {
+      onSubmit: (name) => runAsync(async () => {
         const s = this.plugin.settings;
         if (!name.trim()) return;
         s.savedFilters = [...s.savedFilters, { ...state, query: state.query.trim(), id: newFilterId(s.savedFilters, Date.now()), name: name.trim() }];
@@ -1138,7 +1139,7 @@ export class DashboardView extends ItemView {
         this.redrawMenu();
         // The title becomes the filter's name now that the state has one.
         this.contentEl.querySelector(".brewin-dash-title")?.setText(this.currentTitle());
-      },
+      }),
     }).open();
   }
 
@@ -1180,7 +1181,7 @@ export class DashboardView extends ItemView {
         }
       }
     });
-    this.render();
+    void this.render();
   }
 
   /** The list for the current view, filtered by context and search. */
@@ -1277,7 +1278,7 @@ export class DashboardView extends ItemView {
       const body = root.createDiv();
       this.foldHeading(head, body, true);
       for (const group of groupByDate(buckets.upcoming)) {
-        body.createEl("div", { cls: "brewin-date-label", text: relativeDay(group.date, today) });
+        body.createDiv({ cls: "brewin-date-label", text: relativeDay(group.date, today) });
         group.tasks.forEach((t) => this.taskRow(body, t));
       }
     }
@@ -1298,7 +1299,7 @@ export class DashboardView extends ItemView {
           byProject.get(p.projectName)!.push(p);
         });
         for (const [name, items] of byProject) {
-          root.createEl("div", { cls: "brewin-date-label", text: name });
+          root.createDiv({ cls: "brewin-date-label", text: name });
           items.forEach((p) => this.projectRow(root, src, p, today));
         }
       }
@@ -1311,7 +1312,7 @@ export class DashboardView extends ItemView {
       const byNote = new Map<string, ProjectTask[]>();
       for (const pt of notes) byNote.set(pt.projectPath, [...(byNote.get(pt.projectPath) ?? []), pt]);
       for (const list of [...byNote.values()].sort((a, b) => a[0].projectName.localeCompare(b[0].projectName))) {
-        root.createEl("div", { cls: "brewin-date-label", text: list[0].projectName });
+        root.createDiv({ cls: "brewin-date-label", text: list[0].projectName });
         list.forEach((pt) => this.projectRow(root, src, pt, today, false));
       }
     }
@@ -1342,7 +1343,7 @@ export class DashboardView extends ItemView {
     const cb = top.createEl("input", { type: "checkbox", attr: { "data-focus": `check:${task.path}` } });
     cb.checked = task.status === "done";
     cb.setAttr("aria-label", task.status === "done" ? `Reopen “${task.title}”` : `Complete “${task.title}”`);
-    cb.addEventListener("click", async (e) => {
+    cb.addEventListener("click", (e) => runAsync(async () => {
       e.preventDefault();
       e.stopPropagation();
       await this.plugin.act(async () => {
@@ -1353,8 +1354,8 @@ export class DashboardView extends ItemView {
         const res = await this.plugin.store.complete(task);
         return res.ok ? `✓ “${task.title}”` : `Can't complete “${task.title}” — ${completionRefusal(res)}.`;
       });
-      this.render();
-    });
+      void this.render();
+    }));
     const pri = PRIORITY_ICON[task.priority];
     // The title is the card's control for a keyboard: Enter clicks it, and the card's click opens the task.
     const cardTitle = top.createSpan({ cls: "brewin-card-title", text: `${pri ? pri + " " : ""}${task.recurrence ? "🔁 " : ""}${task.title}` });
@@ -1390,18 +1391,18 @@ export class DashboardView extends ItemView {
     const top = el.createDiv({ cls: "brewin-card-top" });
     const cb = top.createEl("input", { type: "checkbox" });
     cb.setAttr("aria-label", `Tick “${plainText(pt.text) || "untitled step"}” in the project note`);
-    cb.addEventListener("click", async (e) => {
+    cb.addEventListener("click", (e) => runAsync(async () => {
       e.preventDefault();
       e.stopPropagation(); // the card's own click opens the step — not wanted on a tick
       await this.tickStep(src, pt);
-    });
+    }));
     const ptTitle = top.createSpan({ cls: "brewin-card-title", text: plainText(pt.text) || "(untitled task)" });
     pressable(ptTitle, { label: `Edit the step “${plainText(pt.text) || "untitled step"}”` });
 
     const meta = el.createDiv({ cls: "brewin-card-meta" });
     if (pt.scheduled) meta.createSpan({ text: `📅 ${pt.scheduled}` });
     if (pt.due) meta.createSpan({ cls: "brewin-meta-due", text: `🚩 ${pt.due}` });
-    el.addEventListener("click", () => this.plugin.openStep(pt, () => this.render()));
+    el.addEventListener("click", () => this.plugin.openStep(pt, () => runAsync(async () => this.render())));
   }
 
   /**
@@ -1455,7 +1456,7 @@ export class DashboardView extends ItemView {
         }
         this.highlightColumn(x, y);
       },
-      onDrop: async (x, y) => {
+      onDrop: (x, y) => runAsync(async () => {
         const target = this.columnAt(x, y);
         teardown();
         // The trailing click lands on a card (it has its own click handler) — not on a row.
@@ -1474,7 +1475,7 @@ export class DashboardView extends ItemView {
         } else if (key) {
           await this.applyMenuDrop(key, task);
         }
-      },
+      }),
       onCancel: teardown,
     });
   }
@@ -1650,7 +1651,7 @@ export class DashboardView extends ItemView {
     head.setAttr("aria-expanded", String(open));
     const toggle = () => {
       this.reviewProjOpen = !this.reviewProjOpen;
-      this.render();
+      void this.render();
     };
     head.addEventListener("click", toggle);
     head.addEventListener("keydown", (e: KeyboardEvent) => {
@@ -1705,7 +1706,7 @@ export class DashboardView extends ItemView {
   private setReviewAnchor(anchorISO: string): void {
     this.reviewAnchorISO = anchorISO;
     this.transferred.clear();
-    this.render();
+    void this.render();
   }
 
   /**
@@ -1723,7 +1724,7 @@ export class DashboardView extends ItemView {
       this.reviewAnchorISO = today >= from && today <= to ? today : from;
     }
     this.reviewView = view;
-    this.render();
+    void this.render();
   }
 
   /** "What are my three things today" — a day's open tasks grouped by priority, separate from
@@ -1744,7 +1745,7 @@ export class DashboardView extends ItemView {
         if (it.start) row.createSpan({ cls: "brewin-review-pri-time", text: it.start });
         pressable(row.createSpan({ cls: "brewin-task-link", text: it.title })).addEventListener("click", () => {
           const task = this.plugin.store.getByPath(it.path);
-          if (task) new CaptureModal(this.app, this.plugin.store, this.plugin.settings, () => this.render(), task).open();
+          if (task) new CaptureModal(this.app, this.plugin.store, this.plugin.settings, () => runAsync(async () => this.render()), task).open();
         });
       }
     };
@@ -1771,7 +1772,7 @@ export class DashboardView extends ItemView {
     head.setAttr("aria-label", open ? "Collapse unscheduled tasks" : `Expand unscheduled tasks (${list.length})`);
     const toggle = () => {
       this.reviewUnschOpen = !this.reviewUnschOpen;
-      this.render();
+      void this.render();
     };
     head.addEventListener("click", toggle);
     head.addEventListener("keydown", (e: KeyboardEvent) => {
@@ -1786,7 +1787,7 @@ export class DashboardView extends ItemView {
       const row = box.createDiv({ cls: "brewin-review-unsch-row" });
       const pri = PRIORITY_ICON[task.priority];
       pressable(row.createSpan({ cls: "brewin-task-link", text: `${pri ? pri + " " : ""}${task.title}` })).addEventListener("click", () => {
-        new CaptureModal(this.app, this.plugin.store, this.plugin.settings, () => this.render(), task).open();
+        new CaptureModal(this.app, this.plugin.store, this.plugin.settings, () => runAsync(async () => this.render()), task).open();
       });
       const btn = row.createEl("button", { text: "📅 Schedule", cls: "brewin-chip brewin-chip-mini" });
       btn.addEventListener("click", () => void this.change(`“${task.title}” → ${shortDate(dayISO)}`, () => this.plugin.store.setScheduled(task, dayISO)));
@@ -1828,14 +1829,14 @@ export class DashboardView extends ItemView {
       const task = this.plugin.store.getByPath(row.path);
       if (task) {
         const actions = el.createDiv({ cls: "brewin-task-actions" });
-        this.iconBtn(actions, "📅", "Reschedule", async () => {
+        this.iconBtn(actions, "📅", "Reschedule", () => runAsync(async () => {
           const r = await pickDate(this.app, task.scheduled, this.plugin.settings.firstDayOfWeek, {
             selectedLabel: "Scheduled",
             relatedISO: task.due,
             relatedLabel: "Due",
           });
           if (r !== undefined) await this.change(r ? `“${task.title}” → ${shortDate(r)}` : `“${task.title}” has no date now`, () => this.plugin.store.setScheduled(task, r));
-        });
+        }));
         this.iconBtn(actions, "⏱️", this.plugin.timer.isRunning(task.path) ? "Focus timer (timing)" : "Focus timer", () => this.plugin.openFocus(task.path));
         this.iconBtn(actions, "⋯", `More for “${task.title}”`, (ev) => this.rowMenu(ev, task));
       }
@@ -1844,16 +1845,16 @@ export class DashboardView extends ItemView {
 
   private openReviewItem(row: ReviewRow): void {
     if (row.kind === "project" || row.kind === "note") {
-      void this.plugin.openStepAt(row.path, row.line ?? 0, () => this.render());
+      void this.plugin.openStepAt(row.path, row.line ?? 0, () => runAsync(async () => this.render()));
       return;
     }
     if (row.kind === "event") {
       const ev = this.plugin.events.getByPath(row.path);
-      if (ev) new EventModal(this.app, this.plugin.events, this.plugin.settings, () => this.render(), ev).open();
+      if (ev) new EventModal(this.app, this.plugin.events, this.plugin.settings, () => runAsync(async () => this.render()), ev).open();
       return;
     }
     const task = this.plugin.store.getByPath(row.path);
-    if (task) new CaptureModal(this.app, this.plugin.store, this.plugin.settings, () => this.render(), task).open();
+    if (task) new CaptureModal(this.app, this.plugin.store, this.plugin.settings, () => runAsync(async () => this.render()), task).open();
   }
 
   // ── Bulk triage ────────────────────────────────────────────────────────────
@@ -1879,15 +1880,15 @@ export class DashboardView extends ItemView {
     bar.createSpan({ cls: "brewin-bulk-count", text: `${n} selected` });
 
     const act = (label: string, fn: () => Promise<void> | void, cls = "") =>
-      bar.createEl("button", { text: label, cls }).addEventListener("click", async () => {
+      bar.createEl("button", { text: label, cls }).addEventListener("click", () => runAsync(async () => {
         await fn();
-      });
+      }));
 
     // Each bulk change is one step Undo can take back, whole.
     const run = async (work: () => Promise<string>) => {
       await this.plugin.act(work);
       this.selected.clear();
-      this.render();
+      void this.render();
     };
 
     act("📅 Schedule…", async () => {
@@ -1907,22 +1908,22 @@ export class DashboardView extends ItemView {
         this.plugin.store.getTasks().flatMap((t) => t.contexts),
         this.plugin.settings.contexts
       );
-      new ContextPromptModal(this.app, idx, async (value) => {
+      new ContextPromptModal(this.app, idx, (value) => runAsync(async () => {
         if (!value) return;
         await run(async () => {
           const changed = await this.plugin.store.bulkAddContext(this.selectedTasks(), value);
           return `Added @${value} to ${changed} task${changed === 1 ? "" : "s"}`;
         });
-      }).open();
+      })).open();
     });
 
     act("⏱ Estimate…", () => {
-      new EstimatePromptModal(this.app, async (minutes) => {
+      new EstimatePromptModal(this.app, (minutes) => runAsync(async () => {
         await run(async () => {
           const changed = await this.plugin.store.bulkSetEstimate(this.selectedTasks(), minutes);
           return minutes ? `Set ${formatEstimate(minutes)} on ${changed}` : `Cleared the estimate on ${changed}`;
         });
-      }).open();
+      })).open();
     });
 
     act("🔴 Priority", () =>
@@ -1979,7 +1980,7 @@ export class DashboardView extends ItemView {
 
     bar.createEl("button", { text: "Clear" }).addEventListener("click", () => {
       this.selected.clear();
-      this.render();
+      void this.render();
     });
   }
 
@@ -1994,14 +1995,14 @@ export class DashboardView extends ItemView {
   private renderCarried(root: HTMLElement, tasks: Task[], today: string): void {
     const head = this.sectionHeader(root, "⏳ Carried over", tasks.length);
     const allBtn = head.createEl("button", { text: "All to today", cls: "brewin-chip-mini" });
-    allBtn.addEventListener("click", async (e) => {
+    allBtn.addEventListener("click", (e) => runAsync(async () => {
       e.stopPropagation();
       await this.plugin.act(async () => {
         const n = await this.plugin.store.bulkReschedule(tasks, today);
         return `Moved ${n} task${n === 1 ? "" : "s"} to today`;
       });
-      this.render();
-    });
+      void this.render();
+    }));
     const body = root.createDiv({ cls: "brewin-carried" });
     this.foldable(head, body, "carried");
     tasks.forEach((t) => this.taskRow(body, t, false, false, { triage: true }));
@@ -2101,7 +2102,7 @@ export class DashboardView extends ItemView {
       placeholder: "5 November",
       initial: p.dob ? formatBirthDate(p.dob) : p.raw,
       cta: "Save",
-      onSubmit: async (value) => {
+      onSubmit: (value) => runAsync(async () => {
         const d = parseBirthDate(value);
         if (!d) {
           new Notice(`Couldn't read “${value}” as a date — try 1990-03-18 or 5 November.`);
@@ -2109,8 +2110,8 @@ export class DashboardView extends ItemView {
         }
         await this.plugin.birthdays.setDob(p, formatBirthDate(d));
         new Notice(`${p.name}: ${formatBirthDate(d)}`);
-        this.render();
-      },
+        void this.render();
+      }),
     }).open();
   }
 
@@ -2133,11 +2134,11 @@ export class DashboardView extends ItemView {
       text: (a.openCount === 0 ? `all clear · ${a.doneCount} done` : `${a.openCount} left · ${a.doneCount} done`) + carried,
     });
     const autoBtn = head.createEl("button", { text: "⚡ Auto-schedule today", cls: "brewin-chip-mini" });
-    autoBtn.addEventListener("click", async () => {
+    autoBtn.addEventListener("click", () => runAsync(async () => {
       // One step for Undo: every task it placed goes back where it was.
       await this.plugin.act(async () => this.plugin.autoScheduleMessage(await this.plugin.autoScheduleToday()));
-      this.render();
-    });
+      void this.render();
+    }));
     head.createEl("button", { text: "☀️ Plan my day", cls: "brewin-chip-mini", attr: { "data-focus": "plan-day" } }).addEventListener("click", () => this.plugin.planDay());
     head.createEl("button", { text: "🌙 Shut down", cls: "brewin-chip-mini", attr: { "data-focus": "shut-down" } }).addEventListener("click", () => this.plugin.shutDown());
 
@@ -2237,14 +2238,14 @@ export class DashboardView extends ItemView {
           const box = line.createEl("input", { type: "checkbox", attr: { "data-focus": `slot:${row.path}:${row.slotTime}` } });
           box.checked = row.done;
           box.setAttr("aria-label", `${row.title} at ${row.time} — ${row.done ? "untick" : "tick"}`);
-          box.addEventListener("click", async (e) => {
+          box.addEventListener("click", (e) => runAsync(async () => {
             e.preventDefault();
             await this.plugin.act(async () => {
               const res = await this.plugin.store.toggleSlot(row.task!, row.slotTime!, today);
               return res.ok ? `${row.title} at ${row.time} ${row.done ? "unticked" : "ticked"}` : `Can't complete “${row.task!.title}” — ${completionRefusal(res)}.`;
             });
-            this.render();
-          });
+            void this.render();
+          }));
           line.createSpan({ cls: "brewin-agenda-title", text: row.title });
           continue;
         }
@@ -2383,28 +2384,28 @@ export class DashboardView extends ItemView {
     if (g.overdue.length) {
       const head = this.sectionHeader(root, "🔴 Overdue — past its due date", g.overdue.length);
       const pushBtn = head.createEl("button", { text: "Push all to today", cls: "brewin-chip-mini" });
-      pushBtn.addEventListener("click", async (e) => {
+      pushBtn.addEventListener("click", (e) => runAsync(async () => {
         e.stopPropagation();
         await this.plugin.act(async () => {
           const n = await this.plugin.store.bulkReschedule(g.overdue, today);
           return `Rescheduled ${n} task${n === 1 ? "" : "s"} to today`;
         });
-        this.render();
-      });
+        void this.render();
+      }));
       const band = root.createDiv({ cls: "brewin-overdue" });
       g.overdue.forEach((t) => this.taskRow(band, t));
     }
     if (g.slipped.length) {
       const head = this.sectionHeader(root, "⏳ Slipped — planned for a day that's gone", g.slipped.length);
       const allBtn = head.createEl("button", { text: "All to today", cls: "brewin-chip-mini" });
-      allBtn.addEventListener("click", async (e) => {
+      allBtn.addEventListener("click", (e) => runAsync(async () => {
         e.stopPropagation();
         await this.plugin.act(async () => {
           const n = await this.plugin.store.bulkReschedule(g.slipped, today);
           return `Moved ${n} task${n === 1 ? "" : "s"} to today`;
         });
-        this.render();
-      });
+        void this.render();
+      }));
       g.slipped.forEach((t) => this.taskRow(root, t, false, false, { triage: true }));
     }
     if (g.onhold.length) {
@@ -2532,7 +2533,7 @@ export class DashboardView extends ItemView {
       next.createSpan({ cls: "brewin-proj-next-label", text: "Next" });
       const text = next.createSpan({ cls: "brewin-proj-next-text", text: plainText(first.text) });
       pressable(text, { label: `Next action: ${plainText(first.text)} — edit it` });
-      text.addEventListener("click", () => this.plugin.openStep(first, () => this.render()));
+      text.addEventListener("click", () => this.plugin.openStep(first, () => runAsync(async () => this.render())));
       if (steps.length > 1) {
         next.createSpan({ cls: "brewin-count", text: `+${steps.length - 1}`, attr: { title: steps.slice(1).map((s) => plainText(s.text)).join("\n") } });
       }
@@ -2551,7 +2552,7 @@ export class DashboardView extends ItemView {
       const due = box.createDiv({ cls: "brewin-proj-due" + (d.overdue ? " is-overdue" : "") });
       due.setText(`🏁 ${shortDate(d.iso)} · ${deadlineLabel(d)}`);
       pressable(due, { label: `Deadline ${shortDate(d.iso)}, ${deadlineLabel(d)} — change it` });
-      due.addEventListener("click", () => this.setProjectDue(p));
+      due.addEventListener("click", () => runAsync(async () => this.setProjectDue(p)));
     }
   }
 
@@ -2573,7 +2574,7 @@ export class DashboardView extends ItemView {
     });
     if (!d) due.addClass("is-quiet");
     due.setAttr("aria-label", d ? "Change the deadline" : "Give the project a deadline");
-    due.addEventListener("click", () => this.setProjectDue(p));
+    due.addEventListener("click", () => runAsync(async () => this.setProjectDue(p)));
     // The goal it serves (`goal:`) — tap for the Goals view.
     const goal = this.plugin.goalOf(p.path);
     if (goal) {
@@ -2679,13 +2680,13 @@ export class DashboardView extends ItemView {
           (open ? `Its ${open} open step${open === 1 ? " stays" : "s stay"} as they are. ` : "") +
           "It leaves the Planner and moves to Recently done in Project HQ.",
         cta: "Mark done",
-        onConfirm: async () => {
+        onConfirm: () => runAsync(async () => {
           if (this.project === p.path) {
             this.project = null;
             this.view = "projects";
           }
           await this.change(`✓ ${p.name} is done`, () => store.setStatus(p.info, "done"));
-        },
+        }),
       }).open();
       return;
     }
@@ -2766,7 +2767,7 @@ export class DashboardView extends ItemView {
         if (m.to > m.at) el.style.width = `${(m.to - m.at + 1) * dayPx}px`;
         el.setAttr("title", `${m.label} · ${shortDate(m.date)}`);
         el.addEventListener("click", () => {
-          if (m.key.startsWith("step:")) void this.plugin.openStepAt(row.path, Number(m.key.slice(5)), () => this.render());
+          if (m.key.startsWith("step:")) void this.plugin.openStepAt(row.path, Number(m.key.slice(5)), () => runAsync(async () => this.render()));
           else {
             const t = this.plugin.store.getByPath(m.key.slice(5));
             if (t) this.editTask(t);
@@ -2912,7 +2913,7 @@ export class DashboardView extends ItemView {
       cb.checked ? `Reopen “${task.title}”` : sp?.next && !sp.dayComplete ? `Tick ${slotTitle(sp.next)} of “${task.title}”` : `Complete “${task.title}”`
     );
     if (blocked || openDeps.length) cb.addClass("brewin-locked");
-    cb.addEventListener("click", async (e) => {
+    cb.addEventListener("click", (e) => runAsync(async () => {
       e.preventDefault();
       await this.plugin.act(async () => {
         if (task.status === "done") {
@@ -2930,8 +2931,8 @@ export class DashboardView extends ItemView {
         }
         return task.recurrence ? `✓ “${task.title}” — back on its next date` : `✓ “${task.title}”`;
       });
-      this.render();
-    });
+      void this.render();
+    }));
 
     const main = row.createDiv({ cls: "brewin-task-main" });
     const titleLine = main.createDiv({ cls: "brewin-task-title" });
@@ -2944,7 +2945,7 @@ export class DashboardView extends ItemView {
       exp.addEventListener("click", (e) => {
         e.stopPropagation();
         open ? this.expanded.delete(task.path) : this.expanded.add(task.path);
-        this.render();
+        void this.render();
       });
     }
 
@@ -2985,7 +2986,7 @@ export class DashboardView extends ItemView {
       chip.addEventListener("click", (e) => {
         e.stopPropagation();
         open ? this.expanded.delete(task.path) : this.expanded.add(task.path);
-        this.render();
+        void this.render();
       });
     }
 
@@ -3003,7 +3004,7 @@ export class DashboardView extends ItemView {
       chip.addEventListener("click", (e) => {
         e.stopPropagation();
         open ? this.checklistOpen.delete(task.path) : this.checklistOpen.add(task.path);
-        this.render();
+        void this.render();
       });
     }
     // Dates said the way they matter — "16 days ago", "Fri", "24 Dec" — with the exact date a
@@ -3079,14 +3080,14 @@ export class DashboardView extends ItemView {
       const strip = createDiv({ cls: "brewin-triage" });
       triageStrip = strip;
       const act = (label: string, fn: () => Promise<void>) =>
-        strip.createEl("button", { text: label, cls: "brewin-triage-btn" }).addEventListener("click", async (e) => {
+        strip.createEl("button", { text: label, cls: "brewin-triage-btn" }).addEventListener("click", (e) => runAsync(async () => {
           e.stopPropagation();
           await this.plugin.act(async () => {
             await fn();
             return `“${task.title}” → ${label.toLowerCase()}`;
           });
-          this.render();
-        });
+          void this.render();
+        }));
       act("Today", () => this.plugin.store.setScheduled(task, today));
       act("Tomorrow", () => this.plugin.store.setScheduled(task, shiftISO(today, 1)));
       act("Next week", () => this.plugin.store.setScheduled(task, nextWeekStart(today, this.plugin.settings.firstDayOfWeek)));
@@ -3097,14 +3098,14 @@ export class DashboardView extends ItemView {
     if (!isDone) {
       const actions = row.createDiv({ cls: "brewin-task-actions" });
       this.iconBtn(actions, "✏️", `Edit “${task.title}”`, () => this.editTask(task), `edit:${task.path}`);
-      this.iconBtn(actions, "📅", `Reschedule “${task.title}”`, async () => {
+      this.iconBtn(actions, "📅", `Reschedule “${task.title}”`, () => runAsync(async () => {
         const r = await pickDate(this.app, task.scheduled, this.plugin.settings.firstDayOfWeek, {
           selectedLabel: "Scheduled",
           relatedISO: task.due,
           relatedLabel: "Due",
         });
         if (r !== undefined) await this.change(r ? `“${task.title}” → ${shortDate(r)}` : `“${task.title}” has no date now`, () => this.plugin.store.setScheduled(task, r));
-      });
+      }));
       this.iconBtn(actions, "⏱️", this.plugin.timer.isRunning(task.path) ? "Focus timer (timing)" : "Focus timer", () => this.plugin.openFocus(task.path), `focus:${task.path}`);
       this.iconBtn(actions, "⋯", `More for “${task.title}”`, (ev) => this.rowMenu(ev, task), `more:${task.path}`);
     }
@@ -3121,14 +3122,14 @@ export class DashboardView extends ItemView {
         const box = line.createEl("input", { type: "checkbox", attr: { "data-focus": `slot:${task.path}:${slot.time}` } });
         box.checked = done;
         box.setAttr("aria-label", `${slotTitle(slot)} — ${done ? "untick" : "tick"}`);
-        box.addEventListener("click", async (e) => {
+        box.addEventListener("click", (e) => runAsync(async () => {
           e.preventDefault();
           await this.plugin.act(async () => {
             const res = await this.plugin.store.toggleSlot(task, slot.time, slotDay);
             return res.ok ? `${slotTitle(slot)} ${done ? "unticked" : "ticked"} — “${task.title}”` : `Can't complete “${task.title}” — ${completionRefusal(res)}.`;
           });
-          this.render();
-        });
+          void this.render();
+        }));
         line.createSpan({ cls: "brewin-slot-label", text: slotTitle(slot) });
       }
     }
@@ -3143,13 +3144,13 @@ export class DashboardView extends ItemView {
         const box = line.createEl("input", { type: "checkbox", attr: { "data-focus": `check:${task.path}:${item.line}` } });
         box.checked = item.done;
         box.setAttr("aria-label", `${item.text} — ${item.done ? "untick" : "tick"}`);
-        box.addEventListener("click", async (e) => {
+        box.addEventListener("click", (e) => runAsync(async () => {
           e.preventDefault();
           await this.plugin.act(async () =>
             (await this.plugin.store.tickChecklist(task, item, !item.done)) ? `${item.done ? "☐" : "☑"} ${item.text}` : `“${item.text}” has changed in the note since it was read.`
           );
-          this.render();
-        });
+          void this.render();
+        }));
         line.createSpan({ cls: "brewin-slot-label", text: item.text });
       }
     }
@@ -3167,14 +3168,14 @@ export class DashboardView extends ItemView {
     await this.plugin.act(async () =>
       (await src.complete(pt)) ? `✓ ${name}` : `“${name}” has changed in ${pt.projectName} since it was read.`
     );
-    this.render();
+    void this.render();
   }
 
   /** Open the same window used to create a task, pre-filled for editing. */
   private editTask(task: Task): void {
     // Re-read so the modal always opens on current data, not a stale render snapshot.
     const fresh = this.plugin.store.getByPath(task.path) ?? task;
-    new CaptureModal(this.app, this.plugin.store, this.plugin.settings, () => this.render(), fresh).open();
+    new CaptureModal(this.app, this.plugin.store, this.plugin.settings, () => runAsync(async () => this.render()), fresh).open();
   }
 
   /**
@@ -3201,7 +3202,7 @@ export class DashboardView extends ItemView {
       case "move":
         return this.moveRow(a.by);
       case "row":
-        return this.rowKey(a.act, active instanceof HTMLElement ? active : null);
+        return this.rowKey(a.act, active && active.instanceOf(HTMLElement) ? active : null);
       case "new":
         this.newTask();
         return true;
@@ -3270,7 +3271,7 @@ export class DashboardView extends ItemView {
       case "postpone": {
         if (task.status === "done" || task.status === "someday") return false;
         const menu = new Menu();
-        this.plugin.addPostponeItems(menu, task, () => this.render());
+        this.plugin.addPostponeItems(menu, task, () => runAsync(async () => this.render()));
         const r = row.getBoundingClientRect();
         menu.showAtPosition({ x: r.left + 24, y: r.bottom });
         return true;
@@ -3297,7 +3298,7 @@ export class DashboardView extends ItemView {
       await fn();
       return message;
     });
-    this.render();
+    void this.render();
   }
 
   /** The user's status flags, as menu items: each one this task could take, and taking its own off. */
@@ -3312,7 +3313,7 @@ export class DashboardView extends ItemView {
             const refused = await this.plugin.store.setFlag(task, f);
             return refused ? `“${task.title}” ${refused}.` : `“${task.title}” is now ${flagText(f)}`;
           });
-          this.render();
+          void this.render();
         })
       );
     }
@@ -3345,7 +3346,7 @@ export class DashboardView extends ItemView {
       });
       if (r !== undefined) await this.change(r ? `“${task.title}” due ${shortDate(r)}` : `“${task.title}”: due date cleared`, () => this.plugin.store.setDue(task, r));
     }));
-    this.plugin.addPostponeItems(menu, task, () => this.render());
+    this.plugin.addPostponeItems(menu, task, () => runAsync(async () => this.render()));
     const t = `“${task.title}”`;
     if (task.status === "hold") {
       menu.addItem((i) => i.setTitle("Un-hold").setIcon("play").onClick(() => void this.change(`${t} is off hold`, () => this.plugin.store.setStatus(task, "todo"))));
@@ -3381,12 +3382,12 @@ export class DashboardView extends ItemView {
           task,
           this.plugin.store.getTasks().filter((t) => t.status !== "done")
         );
-        new TaskSuggestModal(this.app, candidates, async (picked) => {
+        new TaskSuggestModal(this.app, candidates, (picked) => runAsync(async () => {
           await this.plugin.act(async () =>
             (await this.plugin.store.setParent(task, picked)) ? `${t} is now under “${picked.title}”` : "That would create a loop — pick a different parent."
           );
-          this.render();
-        }).open();
+          void this.render();
+        })).open();
       })
     );
     if (task.parentPath) {
@@ -3410,23 +3411,23 @@ export class DashboardView extends ItemView {
   /** Confirm and delete, making the fate of any subtasks explicit. */
   private deleteTask(task: Task): void {
     const kids = childrenOf(this.index, task);
-    new DeleteTaskModal(this.app, task.title, kids.length, async (choice) => {
+    new DeleteTaskModal(this.app, task.title, kids.length, (choice) => runAsync(async () => {
       if (!choice) return;
       await this.plugin.act(async () => {
         const n = await this.plugin.store.deleteTask(task, choice === "with-subtasks");
         return n === 1 ? `Deleted “${task.title}”` : `Deleted ${n} tasks`;
       });
       this.expanded.delete(task.path);
-      this.render();
-    }).open();
+      void this.render();
+    })).open();
   }
 
   /** Quick inline prompt for adding one subtask to an existing task. */
   private promptSubtask(task: Task): void {
-    new SubtaskPrompt(this.app, task.title, async (title) => {
+    new SubtaskPrompt(this.app, task.title, (title) => runAsync(async () => {
       this.expanded.add(task.path); // reveal what was just added
       await this.change(`Added “${title}” under “${task.title}”`, () => this.plugin.store.addSubtask(task, title));
-    }).open();
+    })).open();
   }
 
   /** A project's step, or a checkbox task from another note — `showNote` says which note on the row. */
@@ -3434,17 +3435,17 @@ export class DashboardView extends ItemView {
     const row = parent.createDiv({ cls: "brewin-task-row brewin-project-row" });
     const cb = row.createEl("input", { type: "checkbox" });
     cb.setAttr("aria-label", `Tick “${plainText(pt.text) || "untitled step"}” in ${pt.fromNote ? pt.projectName : "the project note"}`);
-    cb.addEventListener("click", async (e) => {
+    cb.addEventListener("click", (e) => runAsync(async () => {
       e.preventDefault();
       await this.tickStep(src, pt);
-    });
+    }));
     const main = row.createDiv({ cls: "brewin-task-main" });
     const titleLine = main.createDiv({ cls: "brewin-task-title" });
     if (pt.isNext) titleLine.createSpan({ cls: "brewin-next", text: "⚡ " });
     // An empty "- [ ]" line in the note still deserves a visible row, or it reads as a stray checkbox.
     // Its words open the step's own window: words, dates and #next changed in place on the line.
     const words = titleLine.createSpan({ cls: "brewin-task-link" + (pt.text ? "" : " brewin-untitled"), text: plainText(pt.text) || "(untitled task)" });
-    pressable(words).addEventListener("click", () => this.plugin.openStep(pt, () => this.render()));
+    pressable(words).addEventListener("click", () => this.plugin.openStep(pt, () => runAsync(async () => this.render())));
     const meta = main.createDiv({ cls: "brewin-task-meta" });
     // The note a checkbox task lives in — tap to open it at the line.
     if (pt.fromNote && showNote) {
@@ -3462,7 +3463,7 @@ export class DashboardView extends ItemView {
       meta.createSpan({ cls: overdue ? "brewin-meta-overdue" : "brewin-meta-due", text: `🚩 ${overdue ? relativeDay(pt.due, today) : `due ${relativeDay(pt.due, today)}`}`, attr: { title: `Due ${pt.due}` } });
     }
     const actions = row.createDiv({ cls: "brewin-task-actions" });
-    this.iconBtn(actions, "📅", "Schedule", async () => {
+    this.iconBtn(actions, "📅", "Schedule", () => runAsync(async () => {
       const r = await pickDate(this.app, pt.scheduled, this.plugin.settings.firstDayOfWeek, {
         selectedLabel: "Scheduled",
         relatedISO: pt.due,
@@ -3470,8 +3471,8 @@ export class DashboardView extends ItemView {
       });
       if (r === undefined) return;
       await this.plugin.act(async () => ((await src.setDate(pt, "scheduled", r)) ? `“${plainText(pt.text)}” → ${r ?? "no date"}` : null));
-      this.render();
-    });
+      void this.render();
+    }));
   }
 
   private iconBtn(parent: HTMLElement, icon: string, tip: string, onClick: (ev: MouseEvent) => void, focusKey?: string): void {
@@ -3483,7 +3484,7 @@ export class DashboardView extends ItemView {
 
   private openNote(path: string): void {
     const file = this.app.vault.getAbstractFileByPath(path);
-    if (file instanceof TFile) this.app.workspace.getLeaf(false).openFile(file);
+    if (file instanceof TFile) void this.app.workspace.getLeaf(false).openFile(file);
     else new Notice("Note not found: " + path);
   }
 }

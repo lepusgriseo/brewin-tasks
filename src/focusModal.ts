@@ -13,6 +13,7 @@ import { clockText, minutesInRange, minutesText, parseManualSession, pomodoroPha
 import { relativeDay } from "./status";
 import type { Task } from "./types";
 import { pressable, restoreFocus, saveFocus } from "./a11y";
+import { runAsync } from "./runAsync";
 
 const pad = (n: number) => String(n).padStart(2, "0");
 const hm = (ms: number) => {
@@ -245,7 +246,7 @@ export class FocusModal extends Modal {
     const b = parent.createEl("button", { text, cls: `brewin-focus-btn ${cls}`.trim(), attr: { "data-focus": key } });
     // Busy, not disabled: a disabled button drops the keyboard focus, which the redraw then can't restore.
     let busy = false;
-    b.addEventListener("click", async () => {
+    b.addEventListener("click", () => runAsync(async () => {
       if (busy) return;
       busy = true;
       b.setAttr("aria-disabled", "true");
@@ -255,7 +256,7 @@ export class FocusModal extends Modal {
         busy = false;
         b.removeAttribute("aria-disabled");
       }
-    });
+    }));
     return b;
   }
 
@@ -272,11 +273,11 @@ export class FocusModal extends Modal {
       body: "A time today, like 14:05–14:47 — or how long, like 45m or 1h 30m, ending now.",
       placeholder: "45m",
       cta: "Add",
-      onSubmit: async (text) => {
+      onSubmit: (text) => runAsync(async () => {
         const span = parseManualSession(text, todayISO(), Date.now());
         if (!span) return void new Notice("Couldn't read that — try 14:05–14:47, or 45m.");
         await this.plugin.timer.addSession(this.path, span[0], span[1]);
-      },
+      }),
     }).open();
   }
 
@@ -286,11 +287,11 @@ export class FocusModal extends Modal {
       body: "Its start and end, like 14:05–14:47 — or how long it was, like 45m, ending when it did.",
       initial: `${hm(s.start)}–${hm(s.end)}`,
       cta: "Save",
-      onSubmit: async (text) => {
+      onSubmit: (text) => runAsync(async () => {
         const span = parseManualSession(text, s.day, s.end);
         if (!span) return void new Notice("Couldn't read that — try 14:05–14:47, or 45m.");
         await this.plugin.timer.editSession(this.path, s.raw, span[0], span[1]);
-      },
+      }),
     }).open();
   }
 

@@ -276,7 +276,7 @@ export function resolveEvent(t: PlannerTemplate, ctx: ResolveContext): EventDefa
     endDate: d.endDate ? parseNaturalDate(d.endDate, now) ?? undefined : undefined,
     startTime,
     endTime: d.allDay === true ? undefined : endTime,
-  }) as EventDefaults & { date: string };
+  });
 }
 
 export function resolveTask(t: PlannerTemplate, ctx: ResolveContext): TaskDefaults {

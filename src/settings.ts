@@ -10,6 +10,7 @@ import { ATTR_KINDS, TaskAttribute } from "./attributes";
 import { AttributeModal } from "./attributeModal";
 import type BrewinTasksPlugin from "./main";
 import { cleanFolder, matchFolderCase } from "./paths";
+import { runAsync } from "./runAsync";
 
 /** The settings that are folders — tidied on load and as they're typed (see paths.ts). */
 export const FOLDER_KEYS = [
@@ -1118,11 +1119,11 @@ export class BrewinSettingTab extends PluginSettingTab {
         .setButtonText("＋ Add attribute")
         .setCta()
         .onClick(() =>
-          new AttributeModal(this.app, settings, async (attr) => {
+          new AttributeModal(this.app, settings, (attr) => runAsync(async () => {
             settings.attributes.push(attr);
             await save();
             this.update();
-          }).open()
+          })).open()
         )
     )));
   }
@@ -1180,10 +1181,10 @@ export class BrewinSettingTab extends PluginSettingTab {
           t.inputEl.setAttr("aria-label", `Address of ${cal.name} on this device`);
           t.onChange((v) => plugin.ics.setUrl(cal.id, v));
           // Fetched once the address is in, not at every keystroke.
-          t.inputEl.addEventListener("change", async () => {
+          t.inputEl.addEventListener("change", () => runAsync(async () => {
             await plugin.ics.refresh(cal.id);
             this.update();
-          });
+          }));
         })));
       defs.push(settingRow("Counts as busy", "Its timed events take up time in Today's free time, auto-schedule and Plan my day.", (sr) => sr.setClass("brewin-ics-detail")
 .addToggle((t) => t.setValue(cal.busy).onChange(async (v) => {

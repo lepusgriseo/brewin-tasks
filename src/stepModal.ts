@@ -9,6 +9,7 @@ import { isSubmitKey } from "./a11y";
 import { InlineChanges } from "./inlineTask";
 import { ProjectTask, ProjectTaskSource } from "./projectTasks";
 import { plainText } from "./projects";
+import { runAsync } from "./runAsync";
 
 export interface StepModalOptions {
   source: ProjectTaskSource;
@@ -59,16 +60,16 @@ export class StepModal extends Modal {
       due.toggleClass("brewin-chip-set", !!this.due);
     };
     paint();
-    sched.addEventListener("click", async () => {
+    sched.addEventListener("click", () => runAsync(async () => {
       const r = await pickDate(this.app, this.scheduled, this.o.firstDayOfWeek, { selectedLabel: "Scheduled", relatedISO: this.due, relatedLabel: "Due" });
       if (r !== undefined) this.scheduled = r;
       paint();
-    });
-    due.addEventListener("click", async () => {
+    }));
+    due.addEventListener("click", () => runAsync(async () => {
       const r = await pickDate(this.app, this.due, this.o.firstDayOfWeek, { selectedLabel: "Due", relatedISO: this.scheduled, relatedLabel: "Scheduled" });
       if (r !== undefined) this.due = r;
       paint();
-    });
+    }));
 
     if (!this.step.fromNote) {
       new Setting(contentEl)

@@ -20,6 +20,7 @@ import { TripSuggestModal } from "./tripSuggestModal";
 import { TripCreateModal } from "./tripCreateModal";
 import { toWikilink } from "./task";
 import { notesIn } from "./notesIn";
+import { runAsync } from "./runAsync";
 
 const CUSTOM = "__custom__";
 const WEEKDAY_LABELS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
@@ -279,7 +280,7 @@ export class EventModal extends Modal {
     const dateBtn = dateRow.createEl("button", { cls: "brewin-chip brewin-chip-set" });
     const render = () => dateBtn.setText(`📅 ${this.date}`);
     render();
-    dateBtn.addEventListener("click", async () => {
+    dateBtn.addEventListener("click", () => runAsync(async () => {
       const r = await pickDate(this.app, this.date, this.settings.firstDayOfWeek, {
         selectedLabel: "Starts",
         relatedISO: this.endInclusive,
@@ -289,7 +290,7 @@ export class EventModal extends Modal {
         this.date = r;
         render();
       }
-    });
+    }));
 
     // All-day toggle (shows/hides the time inputs vs the multi-day end-date control)
     let updateConditional = () => {};
@@ -313,7 +314,7 @@ export class EventModal extends Modal {
 
     const endsOnBtn = times.createEl("button", { cls: "brewin-chip brewin-chip-mini" });
     endsOnBtn.setAttr("aria-label", "The day this event ends on");
-    endsOnBtn.addEventListener("click", async () => {
+    endsOnBtn.addEventListener("click", () => runAsync(async () => {
       const r = await pickDate(this.app, this.timedEndDate ?? this.date, this.settings.firstDayOfWeek, {
         selectedLabel: "Ends",
         relatedISO: this.date,
@@ -324,12 +325,12 @@ export class EventModal extends Modal {
       else if (r < this.date) new Notice("An event can't end before it starts.");
       else this.timedEndDate = r;
       updateConditional();
-    });
+    }));
 
     // End date (all-day multi-day). User picks the inclusive last day.
     const endWrap = contentEl.createDiv({ cls: "brewin-capture-dates" });
     const endBtn = endWrap.createEl("button", { cls: "brewin-chip" });
-    endBtn.addEventListener("click", async () => {
+    endBtn.addEventListener("click", () => runAsync(async () => {
       const r = await pickDate(this.app, this.endInclusive ?? this.date, this.settings.firstDayOfWeek, {
         selectedLabel: "Ends",
         relatedISO: this.date,
@@ -340,7 +341,7 @@ export class EventModal extends Modal {
       else if (r <= this.date) new Notice("End date must be after the start date.");
       else this.endInclusive = r;
       updateConditional();
-    });
+    }));
 
     updateConditional = () => {
       timeWrap.toggleClass("brewin-hidden", this.allDay);
@@ -373,7 +374,7 @@ export class EventModal extends Modal {
     tripCrumb.addEventListener("click", () => {
       if (!this.tripPath) return;
       const f = this.app.vault.getAbstractFileByPath(this.tripPath);
-      if (f instanceof TFile) this.app.workspace.getLeaf(false).openFile(f);
+      if (f instanceof TFile) void this.app.workspace.getLeaf(false).openFile(f);
       this.close();
     });
     tripPickBtn.addEventListener("click", () => {
@@ -525,7 +526,7 @@ export class EventModal extends Modal {
       asTpl.setAttr("aria-label", "Make a reusable template from these settings");
       asTpl.addEventListener("click", () => this.saveAsTemplate());
     }
-    btns.createEl("button", { text: this.existing ? "Save" : "Add event", cls: "mod-cta" }).addEventListener("click", () => this.save());
+    btns.createEl("button", { text: this.existing ? "Save" : "Add event", cls: "mod-cta" }).addEventListener("click", () => runAsync(async () => this.save()));
   }
 
   /**
@@ -689,7 +690,7 @@ export class EventModal extends Modal {
       this.repeatEnd = endSel.value as "never" | "on" | "after";
       refresh();
     });
-    untilBtn.addEventListener("click", async () => {
+    untilBtn.addEventListener("click", () => runAsync(async () => {
       const r = await pickDate(this.app, this.repeatUntil, this.settings.firstDayOfWeek, {
         selectedLabel: "Repeat ends",
         relatedISO: this.date,
@@ -697,7 +698,7 @@ export class EventModal extends Modal {
       });
       if (r !== undefined) this.repeatUntil = r;
       refresh();
-    });
+    }));
     countInput.addEventListener("input", () => {
       const n = Number(countInput.value);
       this.repeatCount = Number.isFinite(n) && n >= 1 ? Math.floor(n) : 1;
@@ -720,7 +721,7 @@ export class EventModal extends Modal {
     if (ev.recurrence) {
       new RecurrenceScopeModal(
         this.app,
-        async (scope) => {
+        (scope) => runAsync(async () => {
           if (!scope) return;
           await this.store.deleteOccurrence(ev, occ, scope);
           done(
@@ -730,7 +731,7 @@ export class EventModal extends Modal {
                 ? `"${ev.title}" now ends before ${occ}.`
                 : `Deleted "${ev.title}" and all its occurrences.`
           );
-        },
+        }),
         {
           title: "Delete recurring event",
           prompt: "Which occurrences should be deleted?",
@@ -750,10 +751,10 @@ export class EventModal extends Modal {
       body: `"${ev.title}" will be moved to your vault's trash — recoverable via Obsidian's "Deleted files" setting.`,
       cta: "Delete",
       danger: true,
-      onConfirm: async () => {
+      onConfirm: () => runAsync(async () => {
         await this.store.deleteEvent(ev);
         done(`Deleted "${ev.title}".`);
-      },
+      }),
     }).open();
   }
 
@@ -803,13 +804,13 @@ export class EventModal extends Modal {
       // Ask how to apply the change across the series.
       const existing = this.existing;
       const occ = this.occurrenceISO ?? existing.date;
-      new RecurrenceScopeModal(this.app, async (scope) => {
+      new RecurrenceScopeModal(this.app, (scope) => runAsync(async () => {
         if (!scope) return; // cancelled — leave the event modal open
         await this.store.applyRecurringEdit(existing, occ, scope, fields);
         new Notice(`Event updated: ${title}`);
         this.onCreated();
         this.close();
-      }).open();
+      })).open();
       return;
     }
     if (this.existing) {
@@ -829,7 +830,7 @@ export class EventModal extends Modal {
   private openNote(): void {
     if (!this.existing) return;
     const f = this.app.vault.getAbstractFileByPath(this.existing.path);
-    if (f instanceof TFile) this.app.workspace.getLeaf(false).openFile(f);
+    if (f instanceof TFile) void this.app.workspace.getLeaf(false).openFile(f);
     this.close();
   }
 
@@ -849,7 +850,7 @@ export class EventModal extends Modal {
       placeholder: "Meeting, Job, Deep work…",
       initial: this.title.trim(),
       cta: "Save template",
-      onSubmit: async (name) => {
+      onSubmit: (name) => runAsync(async () => {
         const r = this.remindFields();
         const text = templateNoteFromEvent(name, {
           title: this.title.trim() || name,
@@ -865,7 +866,7 @@ export class EventModal extends Modal {
         await lib.save(name, text);
         new Notice(`Template saved: ${name}. It needs a reload to get its own command.`);
         this.rerender();
-      },
+      }),
     }).open();
   }
 

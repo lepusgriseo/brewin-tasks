@@ -44,7 +44,7 @@ import { TaskTimer } from "./timer";
 import { FloatingTimer } from "./floatingTimer";
 import { FocusModal } from "./focusModal";
 import { minutesText, pomodoroPhase } from "./timeTrack";
-import { planPropertyTypes, PropertyType } from "./propertyTypes";
+import { planPropertyTypes } from "./propertyTypes";
 import { reconcile, SeenTask, seenFrom } from "./reconcile";
 import { tasksBaseYaml } from "./basesTemplate";
 import { createNote, journal, UndoEntry, writeText } from "./undo";
@@ -57,6 +57,7 @@ import { lineAsTask, LineTask } from "./inlineTask";
 import { parseCapture } from "./nlp";
 import { plainText } from "./projects";
 import { notesIn, notesInAll } from "./notesIn";
+import { runAsync } from "./runAsync";
 
 const sleep = (ms: number) => new Promise<void>((r) => window.setTimeout(r, ms));
 
@@ -214,7 +215,7 @@ export default class BrewinTasksPlugin extends Plugin {
       checkCallback: (checking) => {
         const file = this.app.workspace.getActiveFile();
         const ok = !!file && this.isTaskFile(file.path);
-        if (ok && !checking) this.scheduleActive();
+        if (ok && !checking) void this.scheduleActive();
         return ok;
       },
     });
@@ -316,7 +317,7 @@ export default class BrewinTasksPlugin extends Plugin {
       checkCallback: (checking) => {
         const file = this.app.workspace.getActiveFile();
         const ok = !!file && file.extension === "md";
-        if (ok && !checking) void this.insertWeekTaskSummary(file!);
+        if (ok && !checking) void this.insertWeekTaskSummary(file);
         return ok;
       },
     });
@@ -370,7 +371,7 @@ export default class BrewinTasksPlugin extends Plugin {
     }));
     // Edits made outside the Planner — a Base, the Properties panel, a sync — get the Planner's rules.
     this.registerEvent(this.app.metadataCache.on("changed", (f, _data, cache) => {
-      if (this.isTaskFile(f.path)) void this.reconcileNote(f, (cache?.frontmatter ?? {}) as Record<string, unknown>);
+      if (this.isTaskFile(f.path)) void this.reconcileNote(f, (cache?.frontmatter ?? {}));
     }));
     this.registerEvent(this.app.vault.on("rename", (f, old) => {
       const seen = this.seen.get(old);
@@ -419,7 +420,7 @@ export default class BrewinTasksPlugin extends Plugin {
       // A note the cache hasn't read yet is left unseen, so its first reading counts as a first sighting.
       for (const file of notesInAll(this.app, [this.settings.itemsFolder, this.settings.routinesFolder])) {
         const fm = this.isTaskFile(file.path) ? this.app.metadataCache.getFileCache(file)?.frontmatter : undefined;
-        if (fm) this.seen.set(file.path, seenFrom(fm as Record<string, unknown>));
+        if (fm) this.seen.set(file.path, seenFrom(fm));
       }
       this.syncHeaderActions();
       // Property types for Bases, once (and again when this list grows).
@@ -503,7 +504,7 @@ export default class BrewinTasksPlugin extends Plugin {
     const keys = new Set(this.settings.attributes.map((a) => a.key));
     // Saving settings only adds types for attributes, and never replaces one.
     const changes = o.attributesOnly ? plan.changes.filter((c) => keys.has(c.name) && c.from === null) : plan.changes;
-    for (const c of changes) await mgr.setType(c.name, c.to as PropertyType);
+    for (const c of changes) await mgr.setType(c.name, c.to);
     if (o.first) {
       this.settings.propertyTypesVersion = PROPERTY_TYPES_VERSION;
       await this.saveData(this.settings);
@@ -633,7 +634,11 @@ export default class BrewinTasksPlugin extends Plugin {
         this.headerActions.delete(view);
       }
     }
-    for (const [view, el] of this.headerActions) if (!open.has(view)) (el.remove(), this.headerActions.delete(view));
+    for (const [view, el] of this.headerActions) {
+      if (open.has(view)) continue;
+      el.remove();
+      this.headerActions.delete(view);
+    }
   }
 
   /** A task's focus window. Asking for another task's closes the open one first (asking, if it is timing). */
@@ -667,7 +672,7 @@ export default class BrewinTasksPlugin extends Plugin {
   /** Folders whose notes change what the Planner shows — its own, and Fitness's for training. */
   private isOurs(path: string): boolean {
     const s = this.settings;
-    const fitness = this.fitness()?.settings as { sessionsFolder?: string; plansFolder?: string } | undefined;
+    const fitness = this.fitness()?.settings;
     const folders = [
       s.itemsFolder, s.routinesFolder, s.eventsFolder, s.projectsFolder, s.tripsFolder,
       s.templatesFolder, s.accountabilityFolder, fitness?.sessionsFolder, fitness?.plansFolder,
@@ -984,11 +989,11 @@ export default class BrewinTasksPlugin extends Plugin {
         body: t.offsets ? `${t.steps} steps, ${t.offsets} of them dated from the ${t.from === "start" ? "day it starts" : "deadline"}.` : `${t.steps} steps.`,
         placeholder: "What the project is called",
         cta: t.from === "deadline" ? "Next: its deadline" : "Next",
-        onSubmit: async (name) => {
+        onSubmit: (name) => runAsync(async () => {
           const deadline = await pickDate(this.app, null, this.settings.firstDayOfWeek, { selectedLabel: "Deadline" });
           if (deadline === undefined) return;
           await this.createProjectFromTemplate(t, name, deadline);
-        },
+        }),
       }).open();
     if (templates.length === 1) pick(templates[0]);
     else new ProjectTemplateSuggest(this.app, templates, pick).open();
@@ -1114,13 +1119,13 @@ export default class BrewinTasksPlugin extends Plugin {
       title: "Archive past events",
       body: `Move ${past.length} event${past.length === 1 ? "" : "s"} dated before today into "${this.settings.eventsArchiveFolder}"? Recurring events stay put.`,
       cta: "Archive",
-      onConfirm: async () => {
+      onConfirm: () => runAsync(async () => {
         await this.act(async () => {
           const n = await this.events.archivePastEvents(todayISO());
           return `Archived ${n} past event${n === 1 ? "" : "s"}`;
         });
         this.refreshViews();
-      },
+      }),
     }).open();
   }
 
@@ -1225,7 +1230,7 @@ export default class BrewinTasksPlugin extends Plugin {
     const file = this.app.workspace.getActiveFile();
     if (!file) return;
     const cache = this.app.metadataCache.getFileCache(file);
-    const task = taskFromFrontmatter((cache?.frontmatter ?? {}) as Record<string, unknown>, file.path, file.basename, this.settings.statusFlags, this.settings.attributes);
+    const task = taskFromFrontmatter((cache?.frontmatter ?? {}), file.path, file.basename, this.settings.statusFlags, this.settings.attributes);
     const r = await pickDate(this.app, task.scheduled, this.settings.firstDayOfWeek, {
       selectedLabel: "Scheduled",
       relatedISO: task.due,
@@ -1376,10 +1381,10 @@ export default class BrewinTasksPlugin extends Plugin {
 
   refreshViews(): void {
     for (const leaf of this.app.workspace.getLeavesOfType(BREWIN_VIEW_TYPE)) {
-      if (leaf.view instanceof DashboardView) leaf.view.render();
+      if (leaf.view instanceof DashboardView) void leaf.view.render();
     }
     for (const leaf of this.app.workspace.getLeavesOfType(CALENDAR_VIEW_TYPE)) {
-      if (leaf.view instanceof CalendarView) leaf.view.render();
+      if (leaf.view instanceof CalendarView) void leaf.view.render();
     }
     for (const leaf of this.app.workspace.getLeavesOfType(TIME_VIEW_TYPE)) {
       if (leaf.view instanceof TimeView) leaf.view.render();

@@ -115,7 +115,7 @@ export class AttributeModal extends Modal {
     const tasks: Record<string, unknown>[] = [];
     const others: Record<string, unknown>[] = [];
     for (const f of this.app.vault.getMarkdownFiles()) {
-      const fm = this.app.metadataCache.getFileCache(f)?.frontmatter as Record<string, unknown> | undefined;
+      const fm = this.app.metadataCache.getFileCache(f)?.frontmatter;
       if (!fm) continue;
       (isTask(f) ? tasks : others).push(fm);
     }

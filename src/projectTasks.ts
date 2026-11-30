@@ -30,7 +30,7 @@ export class ProjectTaskSource {
     // The folder's own hub note (03_Projects/03_Projects.md) lists projects; it isn't one.
     if (file.path === `${folder}/${folder.split("/").pop()}.md`) return false;
     const cache = this.app.metadataCache.getFileCache(file);
-    const fm = cache?.frontmatter as Record<string, unknown> | undefined;
+    const fm = cache?.frontmatter;
     const fmTags = fm?.tags;
     const tagList = Array.isArray(fmTags) ? fmTags.map(String) : fmTags ? [String(fmTags)] : [];
     if (tagList.map((t) => t.replace(/^#/, "")).includes("project")) return true;
@@ -38,7 +38,7 @@ export class ProjectTaskSource {
   }
 
   private projectStatus(file: TFile): string {
-    const fm = this.app.metadataCache.getFileCache(file)?.frontmatter as Record<string, unknown> | undefined;
+    const fm = this.app.metadataCache.getFileCache(file)?.frontmatter;
     return String(fm?.status ?? "").toLowerCase();
   }
 
