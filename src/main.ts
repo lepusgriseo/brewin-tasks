@@ -469,13 +469,13 @@ export default class BrewinTasksPlugin extends Plugin {
       const after = this.store.getByPath(file.path);
       if (res.ok) new Notice(`“${task.title}” ticked for this time — it repeats, so it's back on ${after?.scheduled ?? "its next date"}.`);
       else {
-        await this.app.fileManager.processFrontMatter(file, (f) => (f.status = "todo"));
+        await this.app.fileManager.processFrontMatter(file, (f: Record<string, unknown>) => (f.status = "todo"));
         new Notice(`“${task.title}” can't be ticked yet — ${completionRefusal(res)}.`);
       }
       return;
     }
     let after: SeenTask = now;
-    await this.app.fileManager.processFrontMatter(file, (f) => {
+    await this.app.fileManager.processFrontMatter(file, (f: Record<string, unknown>) => {
       if (repair.status !== undefined) f.status = repair.status;
       if (repair.flag === null) delete f.flag;
       if (repair.completed !== undefined) f.completed = repair.completed;
@@ -939,7 +939,7 @@ export default class BrewinTasksPlugin extends Plugin {
   /** The goal a project names in `goal:`, resolved — null for none, or a link to nothing. */
   goalOf(projectPath: string): TFile | null {
     const file = this.app.vault.getAbstractFileByPath(projectPath);
-    const goal = file instanceof TFile ? this.app.metadataCache.getFileCache(file)?.frontmatter?.goal : null;
+    const goal: unknown = file instanceof TFile ? this.app.metadataCache.getFileCache(file)?.frontmatter?.goal : null;
     const link = parentLinkpath(typeof goal === "string" ? goal : null);
     return link ? this.app.metadataCache.getFirstLinkpathDest(link, projectPath) : null;
   }
@@ -1189,7 +1189,7 @@ export default class BrewinTasksPlugin extends Plugin {
    * Mon–Sun bounds, or null when nothing resolves.
    */
   private resolveReviewWeek(file: TFile): { label: string; start: string; end: string } | null {
-    const fmWeek = this.app.metadataCache.getFileCache(file)?.frontmatter?.Week;
+    const fmWeek: unknown = this.app.metadataCache.getFileCache(file)?.frontmatter?.Week;
     const fromFm = fmWeek != null ? weekRange(String(fmWeek)) : null;
     if (fromFm) return { label: String(fmWeek).trim(), ...fromFm };
 
@@ -1408,7 +1408,7 @@ export default class BrewinTasksPlugin extends Plugin {
     // A copy of the defaults: merged as they are, a setting the saved data lacked would be the default's
     // own array, and pushing to it (a category, a fired reminder) changed the defaults themselves.
     // (A JSON copy, not structuredClone, which older iPhones' WebKit lacks.)
-    this.settings = Object.assign(JSON.parse(JSON.stringify(DEFAULT_SETTINGS)) as BrewinSettings, await this.loadData());
+    this.settings = Object.assign(JSON.parse(JSON.stringify(DEFAULT_SETTINGS)) as BrewinSettings, (await this.loadData()) as Partial<BrewinSettings> | null);
     // Folders as Obsidian spells paths — data synced from a Windows machine, or typed with a slash at
     // the end, otherwise matches no note at all.
     for (const key of FOLDER_KEYS) {

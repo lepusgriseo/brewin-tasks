@@ -149,7 +149,7 @@ export class TaskTimer {
     const file = this.plugin.app.vault.getAbstractFileByPath(path);
     if (!(file instanceof TFile)) return;
     this.ownWriteUntil = Date.now() + OWN_WRITE_MS;
-    await this.plugin.app.fileManager.processFrontMatter(file, (fm) => {
+    await this.plugin.app.fileManager.processFrontMatter(file, (fm: Record<string, unknown>) => {
       fn(fm);
       fm.modified = todayISO();
     });

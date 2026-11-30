@@ -61,7 +61,8 @@
   padding: 32px 12px;
   font-size: var(--font-ui-small);
 }
-.brewin-hidden { display: none !important; }
+/* `:is(*, #brewin-never)` gives a rule ID weight, so it beats any class-based rule without !important. No element has that id. */
+.brewin-hidden:is(*, #brewin-never) { display: none; }
 .brewin-disabled { opacity: 0.45; pointer-events: none; }
 
 /* ── Tasks dashboard ─────────────────────────────────────────────────────── */
@@ -227,7 +228,7 @@
 .brewin-dp-quickbtn { cursor: pointer; border-radius: 12px; padding: 4px 12px; font-size: var(--font-ui-smaller); }
 .brewin-dp-nl { margin-bottom: 10px; }
 .brewin-dp-nl input { width: 100%; padding: 6px 8px; border-radius: 6px; }
-.brewin-dp-invalid { border-color: var(--text-error) !important; }
+.brewin-dp-invalid:is(*, #brewin-never) { border-color: var(--text-error); }
 .brewin-dp-header { display: flex; align-items: center; justify-content: space-between; margin-bottom: 6px; }
 .brewin-dp-title { font-weight: 600; }
 .brewin-dp-grid { display: grid; grid-template-columns: repeat(7, 1fr); gap: 3px; }
@@ -249,8 +250,8 @@
   background: color-mix(in srgb, var(--interactive-accent) 28%, var(--background-secondary));
   font-weight: 600;
 }
-.brewin-dp-selected {
-  background: var(--interactive-accent) !important;
+.brewin-dp-selected:is(*, #brewin-never) {
+  background: var(--interactive-accent);
   color: var(--text-on-accent);
   font-weight: 700;
 }
@@ -559,7 +560,8 @@
   color: var(--text-normal);
   touch-action: manipulation;
 }
-.brewin-bar.cont-left { border-top-left-radius: 0; border-bottom-left-radius: 0; border-left-width: 0 !important; }
+.brewin-bar.cont-left { border-top-left-radius: 0; border-bottom-left-radius: 0; }
+.brewin-bar.cont-left:is(*, #brewin-never) { border-left-width: 0; }
 .brewin-bar.cont-right { border-top-right-radius: 0; border-bottom-right-radius: 0; }
 .brewin-bar.done { opacity: 0.6; text-decoration: line-through; }
 
@@ -659,7 +661,7 @@
 .brewin-draggable { cursor: grab; touch-action: manipulation; }
 /* Set while a long-press has armed a drag, so the browser stops scrolling under the finger. It must beat
    every other touch-action rule for the length of the gesture, as the inline style it replaced did. */
-.brewin-drag-armed { touch-action: none !important; }
+.brewin-drag-armed:is(*, #brewin-never) { touch-action: none; }
 .brewin-draggable:active { cursor: grabbing; }
 
 /* The hold has completed — say so, or press-and-hold is undiscoverable. */
@@ -1548,7 +1550,7 @@ body.is-phone .brewin-dash-header .brewin-menu-btn { width: 40px; height: 40px; 
   font-variant-numeric: tabular-nums;
 }
 .brewin-bday-row.is-today .brewin-bday-date { color: var(--text-normal); font-weight: 600; }
-.brewin-bday-main { flex: 1 1 auto; min-width: 0; display: flex; flex-wrap: wrap; align-items: baseline; column-gap: 8px; }
+.brewin-bday-main { flex: 1 1 auto; min-width: 0; display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 8px; }
 .brewin-bday-meta { color: var(--text-muted); font-size: var(--font-ui-smaller); }
 .brewin-bday-row .brewin-icon-btn { opacity: 0.55; }
 .brewin-bday-row:hover .brewin-icon-btn { opacity: 1; }
@@ -1627,7 +1629,7 @@ body.is-phone .brewin-bday-row .brewin-icon-btn { opacity: 1; }
   display: flex;
   flex-wrap: wrap;
   align-items: baseline;
-  column-gap: 8px;
+  gap: 0 8px;
   min-height: 32px;
   padding: 4px 6px;
   border-radius: 6px;
@@ -1822,7 +1824,7 @@ body.is-phone .brewin-kanban .brewin-board-col { flex-basis: 78vw; max-height: n
 body.is-phone .brewin-kanban { scroll-snap-type: x mandatory; }
 .brewin-done-head .brewin-fold-chevron { color: var(--text-muted); margin-right: 4px; }
 .brewin-done-today .brewin-task-row .brewin-task-title { color: var(--text-muted); }
-.brewin-done-today .brewin-task-link { text-decoration: line-through; text-decoration-color: var(--text-faint); }
+.brewin-done-today .brewin-task-link { text-decoration: line-through; color: var(--text-faint); }
 .brewin-done-recurring .brewin-task-meta { color: var(--text-muted); font-size: var(--font-ui-smaller); }
 body.is-phone .brewin-toolbar .brewin-board-pick { flex: 0 0 auto; max-width: 48%; }
 .brewin-attr-row .setting-item-name { display: flex; align-items: center; gap: 6px; }

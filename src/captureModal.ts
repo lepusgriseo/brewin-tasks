@@ -548,7 +548,9 @@ export class CaptureModal extends Modal {
       .setName("Repeat")
       .setDesc("Recurring tasks re-arm on completion.")
       .addDropdown((d) => {
-        RECUR_PRESETS.forEach((p) => d.addOption(p.value, p.label));
+        RECUR_PRESETS.forEach((p) => {
+          d.addOption(p.value, p.label);
+        });
         d.setValue(this.recurrence).onChange((v) => {
           this.recurrence = v;
           renderRepeatEnd();
@@ -1019,7 +1021,9 @@ export class CaptureModal extends Modal {
       .setDesc("Prefills the fields below. Choosing one does not undo edits you have already made.")
       .addDropdown((d) => {
         d.addOption("", "— none —");
-        library.forEach((tpl) => d.addOption(tpl.name, tpl.name));
+        library.forEach((tpl) => {
+          d.addOption(tpl.name, tpl.name);
+        });
         d.setValue(this.template?.name ?? "").onChange((name) => {
           if (!name) {
             this.template = null;

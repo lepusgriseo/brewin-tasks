@@ -72,7 +72,7 @@ export class BacklogStore {
     const file = await this.ensureFile();
     const fm = (this.app.metadataCache.getFileCache(file)?.frontmatter ?? {}) as Record<string, unknown>;
     if (num(fm.overdue_count) === att.overdue.length && num(fm.slipped_count) === att.slipped.length) return;
-    await this.app.fileManager.processFrontMatter(file, (f) => {
+    await this.app.fileManager.processFrontMatter(file, (f: Record<string, unknown>) => {
       f.overdue_count = att.overdue.length;
       f.slipped_count = att.slipped.length;
       f.generated = new Date().toISOString();

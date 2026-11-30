@@ -207,7 +207,9 @@ export class EventModal extends Modal {
       .setDesc("Prefills the fields below. Choosing one does not undo edits you have already made.")
       .addDropdown((d) => {
         d.addOption("", "— none —");
-        library.forEach((t) => d.addOption(t.name, t.name));
+        library.forEach((t) => {
+          d.addOption(t.name, t.name);
+        });
         d.setValue(this.template?.name ?? "").onChange((name) => {
           if (!name) {
             this.template = null;
@@ -356,7 +358,9 @@ export class EventModal extends Modal {
     new Setting(contentEl).setName("Category").addDropdown((d) => {
       const names = this.settings.categories.map((c) => c.name);
       if (this.category && !names.includes(this.category)) d.addOption(this.category, this.category);
-      names.forEach((c) => d.addOption(c, c));
+      names.forEach((c) => {
+        d.addOption(c, c);
+      });
       d.setValue(this.category || names[0] || "General").onChange((v) => (this.category = v));
     });
 
@@ -549,7 +553,9 @@ export class EventModal extends Modal {
     const dropdownValue = isPreset ? this.recurrence : CUSTOM;
 
     new Setting(wrap).setName("Repeat").addDropdown((d) => {
-      RECUR_PRESETS.forEach((p) => d.addOption(p.value, p.label));
+      RECUR_PRESETS.forEach((p) => {
+        d.addOption(p.value, p.label);
+      });
       d.addOption(CUSTOM, "Custom…");
       d.setValue(dropdownValue).onChange((v) => {
         if (v === CUSTOM) {

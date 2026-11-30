@@ -31,7 +31,7 @@ export class ProjectTaskSource {
     if (file.path === `${folder}/${folder.split("/").pop()}.md`) return false;
     const cache = this.app.metadataCache.getFileCache(file);
     const fm = cache?.frontmatter;
-    const fmTags = fm?.tags;
+    const fmTags: unknown = fm?.tags;
     const tagList = Array.isArray(fmTags) ? fmTags.map(String) : fmTags ? [String(fmTags)] : [];
     if (tagList.map((t) => t.replace(/^#/, "")).includes("project")) return true;
     return (cache?.tags ?? []).some((t) => t.tag.replace(/^#/, "") === "project");

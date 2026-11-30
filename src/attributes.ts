@@ -287,7 +287,7 @@ export function scanProperties(
     for (const [k, v] of Object.entries(fm)) {
       const lower = k.toLowerCase();
       if (RESERVED_KEYS.has(lower) || taken.has(lower) || !PLAIN_KEY.test(k)) continue;
-      const u = out.get(lower) ?? { key: k, taskNotes: 0, otherNotes: 0, samples: [], spellings: new Map(), otherSamples: [] };
+      const u = out.get(lower) ?? { key: k, taskNotes: 0, otherNotes: 0, samples: [], spellings: new Map<string, number>(), otherSamples: [] };
       u.spellings.set(k, (u.spellings.get(k) ?? 0) + 1);
       if (isTask) u.taskNotes++;
       else u.otherNotes++;
@@ -326,7 +326,7 @@ const OBSIDIAN_TYPES: Record<string, AttrKind> = { checkbox: "bool", number: "nu
  */
 export function inferKind(samples: readonly unknown[], obsidianType?: string | null): { kind: AttrKind; options?: string[] } {
   if (obsidianType && OBSIDIAN_TYPES[obsidianType]) return { kind: OBSIDIAN_TYPES[obsidianType] };
-  const vals = samples.flatMap((v) => (Array.isArray(v) ? v : [v])).filter((v) => v != null && v !== "");
+  const vals = samples.flatMap((v) => (Array.isArray(v) ? (v as unknown[]) : [v])).filter((v) => v != null && v !== "");
   if (!vals.length) return { kind: "text" };
   if (vals.every((v) => typeof v === "boolean" || /^(true|false)$/i.test(String(v)))) return { kind: "bool" };
   if (vals.every((v) => typeof v === "number" || /^-?[£$€]?\d[\d,]*(\.\d+)?$/.test(String(v).trim()))) return { kind: "number" };
