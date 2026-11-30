@@ -3532,7 +3532,7 @@ class ContextPromptModal extends Modal {
     const input = contentEl.createEl("input", { type: "text" });
     input.placeholder = this.index.suggestions.slice(0, 3).join(", ") || "home";
     input.setAttr("aria-label", "Context");
-    input.style.width = "100%";
+    input.addClass("brewin-input-full");
     input.addEventListener("input", () => (this.value = input.value));
     input.addEventListener("keydown", (e: KeyboardEvent) => {
       if (isSubmitKey(e)) {
@@ -3580,7 +3580,7 @@ class EstimatePromptModal extends Modal {
     const input = contentEl.createEl("input", { type: "text" });
     input.placeholder = "30m";
     input.setAttr("aria-label", "Estimate");
-    input.style.width = "100%";
+    input.addClass("brewin-input-full");
     input.addEventListener("input", () => (this.raw = input.value));
     input.addEventListener("keydown", (e: KeyboardEvent) => {
       if (isSubmitKey(e)) {

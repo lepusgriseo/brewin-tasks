@@ -353,11 +353,21 @@ characters — the note's heading keeps the whole title. Titles, contexts and pl
 misread (`Call: dentist`, `Dinner #2`) are quoted in new notes' frontmatter. Drag and drop works in
 pop-out windows on desktop.
 
+## Network use
+
+The Planner goes online for one thing only: the calendars you subscribe to under *Settings → Other
+calendars*. Each `.ics` address you paste there is downloaded with Obsidian's `requestUrl` when
+Obsidian starts, every half hour while it is open, and when you ask for a refresh. The address and the
+last copy stay in this device's local storage, never in `data.json`, so a secret calendar link does
+not sync to your other devices. With no calendars added, nothing is fetched. Nothing else leaves your
+device: no accounts, no telemetry.
+
 ## Installing
 
-Not in the community directory. Install from this repository with
-[BRAT](https://github.com/TfTHacker/obsidian42-brat), or copy `main.js`, `manifest.json` and
-`styles.css` into `<vault>/.obsidian/plugins/brewin-tasks/` and enable it.
+In Obsidian, open *Settings → Community plugins → Browse* and search for **Brewin Planner**. Until it
+is listed there, install it from this repository with [BRAT](https://github.com/TfTHacker/obsidian42-brat),
+or copy `main.js`, `manifest.json` and `styles.css` from the latest release into
+`<vault>/.obsidian/plugins/brewin-tasks/` and enable it.
 
 ## Building
 
@@ -374,8 +384,8 @@ modals are not unit-tested.
 
 ## Caveats
 
-This is the oldest and largest of the set and it shows: the settings surface is wide and the defaults
-match one vault's folder layout. It replaced a pile of Dataview queries, and the migration notes are
+This is the oldest and largest of the set and it shows: the settings surface is wide. Every folder is a
+setting; the defaults keep everything under `Planner/`. It replaced a pile of Dataview queries, and the migration notes are
 not in this repository. No support is promised.
 
 MIT licensed.

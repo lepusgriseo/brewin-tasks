@@ -99,9 +99,8 @@ export function renderValueBars(parent: HTMLElement, rows: { label: string; valu
     const head = row.createDiv({ cls: "brewin-tb-head" });
     head.createSpan({ cls: "brewin-tb-cat", text: r.label });
     head.createSpan({ cls: "brewin-tb-val", text: r.text });
-    const fill = row.createDiv({ cls: "brewin-tb-track" }).createDiv({ cls: "brewin-tb-fill" });
+    const fill = row.createDiv({ cls: "brewin-tb-track" }).createDiv({ cls: "brewin-tb-fill is-accent" });
     fill.style.width = `${Math.max(2, (r.value / max) * 100)}%`;
-    fill.style.background = "var(--interactive-accent)";
   }
 }
 

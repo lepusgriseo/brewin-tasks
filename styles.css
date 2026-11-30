@@ -330,6 +330,7 @@
   overflow: hidden;
 }
 .brewin-tb-fill { height: 100%; border-radius: 4px; }
+.brewin-tb-fill.is-accent { background: var(--interactive-accent); }
 
 /* Unallocated is an absence, not an identity — recessive and hatched so it never
    competes with the real categories for attention. */
@@ -656,6 +657,9 @@
    `manipulation` keeps panning available (the browser sends pointercancel if it takes the
    gesture, which aborts the pending hold) while dropping the 300ms double-tap delay. */
 .brewin-draggable { cursor: grab; touch-action: manipulation; }
+/* Set while a long-press has armed a drag, so the browser stops scrolling under the finger. It must beat
+   every other touch-action rule for the length of the gesture, as the inline style it replaced did. */
+.brewin-drag-armed { touch-action: none !important; }
 .brewin-draggable:active { cursor: grabbing; }
 
 /* The hold has completed — say so, or press-and-hold is undiscoverable. */
@@ -1992,3 +1996,6 @@ body.is-phone .brewin-search-help dd { margin-bottom: 8px; }
 /* ── 1.69: insights, Pomodoro ────────────────────────────────────────────── */
 .brewin-time-tabs { margin: 8px 0 4px; flex-wrap: wrap; }
 .brewin-focus-phase { text-align: center; color: var(--text-muted); font-size: var(--font-ui-small); margin: -4px 0 8px; }
+
+/* Full-width text input in the small prompt dialogs (context, estimate). */
+.modal input.brewin-input-full { width: 100%; }

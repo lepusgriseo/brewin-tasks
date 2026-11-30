@@ -1,4 +1,6 @@
 node_modules/
+# Build output: shipped as a release asset, never committed.
+main.js
 # This device's own settings, not part of the plugin.
 data.json
 data.json.bak

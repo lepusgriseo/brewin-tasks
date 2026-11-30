@@ -82,7 +82,7 @@ function makeProp(segs: string[], value: string): Prop {
   return { name: segs[0].toUpperCase(), params, value };
 }
 
-const unescapeText = (v: string) => v.replace(/\\([\;,nN])/g, (_, c: string) => (c === "n" || c === "N" ? "\n" : c)).trim();
+const unescapeText = (v: string) => v.replace(/\\([;,nN])/g, (_, c: string) => (c === "n" || c === "N" ? "\n" : c)).trim();
 
 /** Outlook writes Windows zone names; the common ones, as IANA names Intl knows. */
 const WINDOWS_ZONES: Record<string, string> = {

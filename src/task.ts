@@ -150,7 +150,7 @@ export function toWikilink(basename: string): string {
 export function sanitizeFilename(title: string): string {
   let name = title
     .replace(/[\\/:*?"<>|#^[\]]/g, "")
-    // eslint-disable-next-line no-control-regex
+    // eslint-disable-next-line no-control-regex -- matching control characters is the point: they are stripped
     .replace(/[\u0000-\u001f\u007f]/g, "")
     .replace(/\s+/g, " ")
     .trim()

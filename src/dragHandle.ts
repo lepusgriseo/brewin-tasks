@@ -63,8 +63,7 @@ export function attachLongPressDrag(el: HTMLElement, opts: LongPressDragOptions)
     let armed = false;
     let moved = false;
     let timer: number | null = null;
-    // Restored on finish — leaving it set would stop the element scrolling ever again.
-    const priorTouchAction = el.style.touchAction;
+    // Removed on finish — leaving it would stop the element scrolling ever again.
     const blockScroll = (scrollEv: Event) => scrollEv.preventDefault();
     // A long press is also Android's gesture for the context menu; mid-drag it is never wanted.
     const blockMenu = (menuEv: Event) => {
@@ -87,7 +86,7 @@ export function attachLongPressDrag(el: HTMLElement, opts: LongPressDragOptions)
       doc.removeEventListener("touchmove", blockScroll);
       // Left a moment longer: Android sends the menu's event just after the finger lifts.
       if (armed) window.setTimeout(() => doc.removeEventListener("contextmenu", blockMenu, true), 400);
-      el.style.touchAction = priorTouchAction;
+      el.removeClass("brewin-drag-armed");
       if (!armed) return;
       // Armed but never actually moved: the user held and let go. Treat that as a cancel
       // rather than "dropped where it already was" — otherwise a hold-and-release rewrites
@@ -129,7 +128,7 @@ export function attachLongPressDrag(el: HTMLElement, opts: LongPressDragOptions)
       // THE fix for mobile: stop the browser scrolling now that this gesture is a drag.
       doc.addEventListener("touchmove", blockScroll, { passive: false });
       doc.addEventListener("contextmenu", blockMenu, true);
-      el.style.touchAction = "none";
+      el.addClass("brewin-drag-armed");
       opts.onArm();
     }, holdMs);
 

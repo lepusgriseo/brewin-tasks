@@ -25,7 +25,7 @@ export function yamlString(s: string, o: { flow?: boolean } = {}): string {
   const plain =
     !INDICATOR_START.test(s) &&
     !/^\s|\s$/.test(s) &&
-    // eslint-disable-next-line no-control-regex
+    // eslint-disable-next-line no-control-regex -- control characters force a quoted YAML scalar, so they must be found
     !/[\u0000-\u001f\u007f\u0085\u2028\u2029\ufeff]/.test(s) &&
     !/: |:$| #/.test(s) &&
     !(o.flow && /[,[\]{}?:#]/.test(s)) &&

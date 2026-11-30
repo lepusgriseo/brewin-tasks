@@ -66,7 +66,7 @@ export function uniqueAttrKey(label: string, existing: readonly TaskAttribute[])
 const KINDS = ATTR_KINDS.map((k) => k.kind);
 
 /** A property name usable as it stands: not empty, and nothing YAML would read as structure. */
-const PLAIN_KEY = /^[^:#\n\[\]{}"'`|>&*!%@,]+$/;
+const PLAIN_KEY = /^[^:#\n[\]{}"'`|>&*!%@,]+$/;
 
 /** Saved attributes, as settings hold them — malformed entries dropped, a key kept once. */
 export function sanitizeAttributes(raw: unknown): TaskAttribute[] {

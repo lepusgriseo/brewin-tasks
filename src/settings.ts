@@ -228,20 +228,20 @@ export interface BrewinSettings {
 }
 
 export const DEFAULT_SETTINGS: BrewinSettings = {
-  itemsFolder: "00_Systems/Tasks/Items",
-  routinesFolder: "00_Systems/Tasks/Routines",
-  doneFolder: "00_Systems/Tasks/Items/Done",
-  projectsFolder: "03_Projects",
-  goalsFolder: "00_Systems/Imperium Centrum/Goals",
-  eventsFolder: "00_Systems/Calendar/Events",
-  eventsArchiveFolder: "00_Systems/Calendar/Events/Archived",
-  tripsFolder: "04_Areas/Leisure/Trips",
-  templatesFolder: "_Template/Planner",
+  itemsFolder: "Planner/Tasks",
+  routinesFolder: "Planner/Routines",
+  doneFolder: "Planner/Tasks/Done",
+  projectsFolder: "Projects",
+  goalsFolder: "Planner/Goals",
+  eventsFolder: "Planner/Events",
+  eventsArchiveFolder: "Planner/Events/Archived",
+  tripsFolder: "Planner/Trips",
+  templatesFolder: "Planner/Templates",
   showMonthTasks: true,
   monthTasksOpen: true,
   showWeekTasks: true,
   weekTasksOpen: true,
-  hubNote: "Brewin Tasks",
+  hubNote: "Planner",
   contexts: ["home", "work", "shopping", "errand", "journal"],
   categories: [
     { name: "General", color: "#6b7280" },
@@ -300,12 +300,12 @@ export const DEFAULT_SETTINGS: BrewinSettings = {
   showPlanPanel: true,
   planPanelOpen: true,
   shutdownTime: "",
-  dayNotesFolder: "00_Systems/Calendar/Periodic/Days",
+  dayNotesFolder: "Daily notes",
   noteTasksDayNotes: true,
   noteTasksDated: true,
-  noteTaskExclude: ["_Template", "_Archive"],
+  noteTaskExclude: ["Templates", "Archive"],
   icsCalendars: [],
-  peopleFolder: "04_Areas/People",
+  peopleFolder: "People",
   birthdaysOnCalendar: true,
   birthdayReminders: true,
   birthdayRemindDays: 7,
@@ -369,7 +369,6 @@ export class BrewinSettingTab extends PluginSettingTab {
   display(): void {
     const { containerEl } = this;
     containerEl.empty();
-    containerEl.createEl("h2", { text: "Brewin Planner" });
 
     const folder = (name: string, desc: string, key: FolderKey) =>
       new Setting(containerEl)
@@ -512,7 +511,7 @@ export class BrewinSettingTab extends PluginSettingTab {
         })
       );
 
-    containerEl.createEl("h3", { text: "Dashboard menu" });
+    new Setting(containerEl).setName("Dashboard menu").setHeading();
     new Setting(containerEl)
       .setName("Fold the menu to icons")
       .setDesc("Wide screens only — the « at the foot of the menu does the same. A phone always opens it from ☰.")
@@ -540,7 +539,7 @@ export class BrewinSettingTab extends PluginSettingTab {
     this.displayTimer(containerEl);
     this.displayAttributes(containerEl);
 
-    containerEl.createEl("h3", { text: "Birthdays" });
+    new Setting(containerEl).setName("Birthdays").setHeading();
     new Setting(containerEl)
       .setName("People folder")
       .setDesc("Each note here is a person; the date in its DOB:: line is their birthday. Add Birthday:: hidden to a note to leave someone out.")
@@ -583,7 +582,7 @@ export class BrewinSettingTab extends PluginSettingTab {
         })
       );
 
-    containerEl.createEl("h3", { text: "Training (Brewin Fitness)" });
+    new Setting(containerEl).setName("Training (Brewin Fitness)").setHeading();
     new Setting(containerEl)
       .setName("Show the Fitness plan")
       .setDesc("Draw each day's sessions from Brewin Fitness's active plan on the calendar and in Today. Needs Brewin Fitness enabled.")
@@ -617,7 +616,7 @@ export class BrewinSettingTab extends PluginSettingTab {
         })
       );
 
-    containerEl.createEl("h3", { text: "Planning the day" });
+    new Setting(containerEl).setName("Planning the day").setHeading();
     containerEl.createEl("p", {
       cls: "setting-item-description",
       text: "Plan my day and Shut down are commands, buttons in Today, and buttons on the morning summary and the shut-down notice (Reminders).",
@@ -636,7 +635,7 @@ export class BrewinSettingTab extends PluginSettingTab {
 
     this.otherCalendars(containerEl);
 
-    containerEl.createEl("h3", { text: "Tasks in your notes" });
+    new Setting(containerEl).setName("Tasks in your notes").setHeading();
     containerEl.createEl("p", {
       cls: "setting-item-description",
       text:
@@ -667,7 +666,7 @@ export class BrewinSettingTab extends PluginSettingTab {
         });
       });
 
-    containerEl.createEl("h3", { text: "Housekeeping" });
+    new Setting(containerEl).setName("Housekeeping").setHeading();
     new Setting(containerEl)
       .setName("File done tasks after (days)")
       .setDesc("Completed tasks move to the Done folder this many days after they were ticked, so the Items folder holds only live work. 0 turns it off.")
@@ -690,7 +689,7 @@ export class BrewinSettingTab extends PluginSettingTab {
         })
       );
 
-    containerEl.createEl("h3", { text: "Reminders" });
+    new Setting(containerEl).setName("Reminders").setHeading();
     containerEl.createEl("p", {
       cls: "setting-item-description",
       text:
@@ -771,7 +770,7 @@ export class BrewinSettingTab extends PluginSettingTab {
         })
       );
 
-    containerEl.createEl("h3", { text: "Cross-plugin backlog" });
+    new Setting(containerEl).setName("Cross-plugin backlog").setHeading();
     containerEl.createEl("p", {
       cls: "setting-item-description",
       text:
@@ -918,7 +917,7 @@ export class BrewinSettingTab extends PluginSettingTab {
       );
 
     // ── Event categories (name + colour, add / remove) ──
-    containerEl.createEl("h3", { text: "Event categories" });
+    new Setting(containerEl).setName("Event categories").setHeading();
     containerEl.createEl("p", {
       cls: "setting-item-description",
       text: "Colours events on the calendar. Add as many as you like — they appear in the event window's Category dropdown.",
@@ -972,7 +971,7 @@ export class BrewinSettingTab extends PluginSettingTab {
 
   private displayStatusFlags(containerEl: HTMLElement): void {
     const settings = this.plugin.settings;
-    containerEl.createEl("h3", { text: "Statuses" });
+    new Setting(containerEl).setName("Statuses").setHeading();
     containerEl.createEl("p", {
       cls: "setting-item-description",
       text:
@@ -1115,7 +1114,7 @@ export class BrewinSettingTab extends PluginSettingTab {
       await this.plugin.saveSettings();
       this.plugin.refreshViews();
     };
-    containerEl.createEl("h3", { text: "Focus timer" });
+    new Setting(containerEl).setName("Focus timer").setHeading();
     containerEl.createEl("p", {
       cls: "setting-item-description",
       text:
@@ -1173,7 +1172,7 @@ export class BrewinSettingTab extends PluginSettingTab {
       await this.plugin.saveSettings();
       this.plugin.refreshViews();
     };
-    containerEl.createEl("h3", { text: "Attributes" });
+    new Setting(containerEl).setName("Attributes").setHeading();
     containerEl.createEl("p", {
       cls: "setting-item-description",
       text:
@@ -1281,7 +1280,7 @@ export class BrewinSettingTab extends PluginSettingTab {
 
   /** Other calendars: each one's name, colour and switches (synced), and its address on this device. */
   private otherCalendars(containerEl: HTMLElement): void {
-    containerEl.createEl("h3", { text: "Other calendars" });
+    new Setting(containerEl).setName("Other calendars").setHeading();
     containerEl.createEl("p", {
       cls: "setting-item-description",
       text:

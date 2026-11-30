@@ -1,9 +1,9 @@
 {
   "id": "brewin-tasks",
   "name": "Brewin Planner",
-  "version": "1.70.2",
-  "minAppVersion": "1.4.0",
-  "description": "First-party planner: tasks (capture, scheduling, recurrence, a Someday list), events, and a day/3-day/week/month calendar that also draws Brewin Fitness's training plan. Built for the phone. The morning digest and Attention tab report backlog from the sibling Brewin plugins too.",
+  "version": "1.71.0",
+  "minAppVersion": "1.6.6",
+  "description": "Plan your day from your phone: tasks with scheduling, repeats and a Someday list, events, a day, 3-day, week and month calendar, subscribed calendars, a focus timer and a morning digest.",
   "author": "lepusalbus",
   "isDesktopOnly": false
 }

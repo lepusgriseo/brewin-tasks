@@ -51,16 +51,23 @@ function dispatch(type: string, x: number, y: number): { prevented: boolean; sto
   return ev;
 }
 
+/** Obsidian's class helpers on a fake element. styles.css turns `brewin-drag-armed` into `touch-action: none`. */
+function classy<T extends object>(o: T): T & { cls: Set<string> } {
+  const cls = new Set<string>();
+  return Object.assign(o, { cls, addClass: (c: string) => void cls.add(c), removeClass: (c: string) => void cls.delete(c) });
+}
+const touchActionOf = (el: HTMLElement) =>
+  (el as unknown as { cls: Set<string> }).cls.has("brewin-drag-armed") ? "none" : "manipulation";
+
 function harness() {
   let down: Handler = () => {};
-  const el = {
-    style: { touchAction: "manipulation" },
+  const el = classy({
     addEventListener: (type: string, fn: Handler) => {
       if (type === "pointerdown") down = fn;
     },
     removeEventListener: () => {},
     setPointerCapture: () => {},
-  } as unknown as HTMLElement;
+  }) as unknown as HTMLElement;
 
   const log: string[] = [];
   attachLongPressDrag(el, {
@@ -149,11 +156,11 @@ test("pointercancel mid-drag tears down cleanly", () => {
 test("a right-click never starts anything", () => {
   reset();
   let down: Handler = () => {};
-  const el = {
+  const el = classy({
     addEventListener: (type: string, fn: Handler) => { if (type === "pointerdown") down = fn; },
     removeEventListener: () => {},
     setPointerCapture: () => {},
-  } as unknown as HTMLElement;
+  }) as unknown as HTMLElement;
   const log: string[] = [];
   attachLongPressDrag(el, {
     onArm: () => log.push("arm"), onMove: () => {}, onDrop: () => {}, onCancel: () => log.push("cancel"),
@@ -215,14 +222,14 @@ test("the blocker is removed on cancel too, not just on a successful drop", () =
 test("touch-action is overridden while armed and RESTORED afterwards", () => {
   reset();
   const h = harness();
-  assert.equal(h.el.style.touchAction, "manipulation");
+  assert.equal(touchActionOf(h.el), "manipulation");
   h.down(10, 10);
   fireHold();
-  assert.equal(h.el.style.touchAction, "none", "the browser must not pan during a drag");
+  assert.equal(touchActionOf(h.el), "none", "the browser must not pan during a drag");
   dispatch("pointermove", 40, 90);
   dispatch("pointerup", 40, 90);
   // Leaking "none" here would silently stop the element scrolling ever again.
-  assert.equal(h.el.style.touchAction, "manipulation");
+  assert.equal(touchActionOf(h.el), "manipulation");
 });
 
 test("a tap that never arms leaves touch-action untouched", () => {
@@ -230,7 +237,7 @@ test("a tap that never arms leaves touch-action untouched", () => {
   const h = harness();
   h.down(10, 10);
   dispatch("pointerup", 10, 10);
-  assert.equal(h.el.style.touchAction, "manipulation");
+  assert.equal(touchActionOf(h.el), "manipulation");
   assert.equal(touchCount(), 0);
 });
 
@@ -241,7 +248,7 @@ test("a scroll (movement before the hold) leaves the page fully scrollable", () 
   dispatch("pointermove", 10, 70); // user is scrolling
   fireHold();
   assert.equal(touchCount(), 0, "the gesture was handed back — never block scrolling");
-  assert.equal(h.el.style.touchAction, "manipulation");
+  assert.equal(touchActionOf(h.el), "manipulation");
 });
 
 // ── attachLongPressTap: stationary hold → "create something here" (v1.39.4) ──────────────

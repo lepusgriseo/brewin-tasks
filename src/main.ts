@@ -65,6 +65,20 @@ const PROPERTY_TYPES_VERSION = 3; // 2: `top` · 3: `recurrence_from`
 /** Heading the weekly-review command fills. Must match `_Template/Weekly Review.md`. */
 const TASK_SECTION_HEADING = "### Tasks this week";
 
+/** A sibling plugin, through Obsidian's plugin registry (not in the public typings); undefined when absent. */
+function installedPlugin(app: App, id: string): unknown {
+  return (app as unknown as { plugins?: { plugins?: Record<string, unknown> } }).plugins?.plugins?.[id];
+}
+
+/** What the Planner reads from Brewin Fitness. Every member is optional: Fitness may not be installed. */
+interface FitnessSibling {
+  settings?: { sessionsFolder?: string; plansFolder?: string };
+  plans?: { getActivePlan?: () => { schedule?: Record<string, unknown> } | null };
+  sessions?: { getSessions?: () => Array<{ path: string; date: string; routine: string | null; status: string }> };
+  openSession?: (path: string) => Promise<void>;
+  startScheduledRoutine?: (routine: string, date: string) => Promise<void>;
+}
+
 export default class BrewinTasksPlugin extends Plugin {
   settings!: BrewinSettings;
   store!: TaskStore;
@@ -689,15 +703,15 @@ export default class BrewinTasksPlugin extends Plugin {
   /** The Fitness plugin, when it is installed and enabled. */
   /** Open a sibling Brewin plugin's own view — nothing happens when it isn't installed and enabled. */
   async openSibling(id: "brewin-habits" | "brewin-fitness"): Promise<void> {
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    const sibling = (this.app as any).plugins?.plugins?.[id];
+    const sibling = installedPlugin(this.app, id) as
+      | { activateHabits?: () => Promise<void>; activateDashboard?: () => Promise<void> }
+      | undefined;
     if (id === "brewin-habits") await sibling?.activateHabits?.();
     else await sibling?.activateDashboard?.();
   }
 
-  private fitness(): any | null {
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    return (this.app as any).plugins?.plugins?.["brewin-fitness"] ?? null;
+  private fitness(): FitnessSibling | null {
+    return (installedPlugin(this.app, "brewin-fitness") as FitnessSibling | undefined) ?? null;
   }
 
   /**
@@ -707,13 +721,13 @@ export default class BrewinTasksPlugin extends Plugin {
   private trainingSource(): TrainingSource | null {
     if (!this.settings.trainingOnCalendar) return null;
     const fit = this.fitness();
-    const plan = fit?.plans?.getActivePlan?.();
-    if (!plan?.schedule) return null;
-    const sessions: Array<{ path: string; date: string; routine: string | null; status: string }> = fit.sessions?.getSessions?.() ?? [];
+    const schedule = fit?.plans?.getActivePlan?.()?.schedule;
+    if (!schedule) return null;
+    const sessions = fit?.sessions?.getSessions?.() ?? [];
     const byKey = new Map(sessions.filter((s) => s.routine).map((s) => [`${s.date}|${s.routine!.toLowerCase()}`, s]));
     return {
-      slots: (d) => planSlots(plan.schedule, d),
-      isRest: (d) => planIsRest(plan.schedule, d),
+      slots: (d) => planSlots(schedule, d),
+      isRest: (d) => planIsRest(schedule, d),
       session: (routine, d) => {
         const s = byKey.get(`${d}|${routine.toLowerCase()}`);
         return s ? { path: s.path, status: s.status } : null;
