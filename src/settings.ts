@@ -142,6 +142,8 @@ export interface BrewinSettings {
   accountabilityFolder: string;
   /** Fold Brewin Habits' and Brewin Fitness's backlog into the morning digest, not just tasks. */
   digestIncludeCrossPlugin: boolean;
+  /** Brewin Habits' routines (habit stacks) as cards on Today. */
+  showRoutines: boolean;
   /** A fresh dashboard leaf opens on Attention instead of Today when there's backlog. Only
    *  checked once per leaf open — never yanks you off a tab you're already on. */
   dashboardDefaultToAttentionWhenBehind: boolean;
@@ -362,6 +364,7 @@ export const DEFAULT_SETTINGS: BrewinSettings = {
   remindersFired: [],
   accountabilityFolder: "00_Systems/Accountability",
   digestIncludeCrossPlugin: true,
+  showRoutines: true,
   dashboardDefaultToAttentionWhenBehind: true,
 };
 
@@ -846,6 +849,14 @@ export class BrewinSettingTab extends PluginSettingTab {
         t.setValue(this.plugin.settings.accountabilityFolder).onChange(async (v) => {
           this.plugin.settings.accountabilityFolder = this.folderValue("accountabilityFolder", v);
           await this.plugin.saveSettings();
+        })
+      )));
+
+    defs.push(settingRow("Show habit routines on Today", "Brewin Habits' morning and evening routines as cards on Today, ticked off in order there.", (sr) => sr.addToggle((t) =>
+        t.setValue(this.plugin.settings.showRoutines).onChange(async (v) => {
+          this.plugin.settings.showRoutines = v;
+          await this.plugin.saveSettings();
+          this.plugin.refreshViews();
         })
       )));
 

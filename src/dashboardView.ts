@@ -2249,6 +2249,46 @@ export class DashboardView extends ItemView {
   // ── Views ──────────────────────────────────────────────────────────────────
 
   /** Today: overdue pinned on top, then the day in clock order, then anything undated. */
+  /**
+   * Brewin Habits' routines, on Today: the next habit of each as one big tick, the rest in order as
+   * chips that tick too. A finished routine is one ✓ line. Nothing without Brewin Habits 1.9.
+   */
+  private renderRoutines(root: HTMLElement): void {
+    if (!this.plugin.settings.showRoutines) return;
+    const api = this.plugin.habitsRoutines();
+    if (!api) return;
+    const days = api.stacks().filter((d) => d.total > 0);
+    if (!days.length) return;
+    const wrap = root.createDiv({ cls: "brewin-routines" });
+    const amountOf = (s: { kind: string; amount: number; unit: string }) => (s.kind === "count" ? ` · ${Number(s.amount.toFixed(2))}${s.unit ? " " + s.unit : ""}` : "");
+    const tick = (fn: () => Promise<string | null>) =>
+      runAsync(async () => {
+        const msg = await fn();
+        if (msg) new Notice(msg);
+        void this.render();
+      });
+    for (const d of days) {
+      const finished = d.done === d.total;
+      const card = wrap.createDiv({ cls: "brewin-routine" + (finished ? " is-done" : "") });
+      const head = card.createDiv({ cls: "brewin-routine-head" });
+      head.createSpan({ cls: "brewin-routine-title", text: `${finished ? "✓" : d.icon} ${d.title}` });
+      head.createSpan({ cls: "brewin-count", text: `${d.done}/${d.total}` });
+      if (finished || !d.next) continue;
+      const next = d.next;
+      const big = card.createEl("button", { cls: "brewin-routine-next mod-cta", text: `✓ ${next.title}${amountOf(next)}` });
+      big.setAttr("aria-label", `Tick ${next.title}, next in ${d.title}`);
+      big.addEventListener("click", () => tick(() => api.tick(d.path, next.key)));
+      const chips = card.createDiv({ cls: "brewin-routine-steps" });
+      d.steps.forEach((st, i) => {
+        if (st.skip) return;
+        const chip = chips.createEl("button", { cls: "brewin-chip-mini brewin-routine-step" + (st.done ? " is-done" : "") + (st.key === next.key ? " is-next" : ""), text: `${st.done ? "✓" : i + 1} ${st.title}` });
+        chip.setAttr("aria-pressed", String(st.done));
+        chip.setAttr("aria-label", `${st.title}${amountOf(st)}: ${st.done ? "done, tap to untick" : "tap to tick"}`);
+        chip.addEventListener("click", () => tick(() => api.tick(d.path, st.key)));
+      });
+    }
+  }
+
   private renderToday(root: HTMLElement, tasks: Task[], today: string, notes: ProjectTask[]): void {
     const events = this.plugin.settings.showEventsOnCalendar
       ? [...eventsToItems(this.plugin.events.getEvents(), today, today), ...this.plugin.ics.items(today, today)]
@@ -2272,6 +2312,8 @@ export class DashboardView extends ItemView {
     }));
     head.createEl("button", { text: "☀️ Plan my day", cls: "brewin-chip-mini", attr: { "data-focus": "plan-day" } }).addEventListener("click", () => this.plugin.planDay());
     head.createEl("button", { text: "🌙 Shut down", cls: "brewin-chip-mini", attr: { "data-focus": "shut-down" } }).addEventListener("click", () => this.plugin.shutDown());
+
+    this.renderRoutines(root);
 
     // ── Does today's intended work fit the time left in it? ──
     // Free time = the trackable day minus what events already occupy. Compared against the
@@ -4118,6 +4160,11 @@ export class DashboardView extends ItemView {
       meta.createSpan({ cls: overdue ? "brewin-meta-overdue" : "brewin-meta-due", text: `🚩 ${overdue ? relativeDay(pt.due, today) : `due ${relativeDay(pt.due, today)}`}`, attr: { title: `Due ${pt.due}` } });
     }
     const actions = row.createDiv({ cls: "brewin-task-actions" });
+    // On the project's own page, a step of its note can be made the next action in one tap.
+    if (this.project === pt.projectPath && !pt.fromNote) {
+      this.quickNextButton(actions, pt);
+      actions.toggleClass("has-next", pt.isNext); // the current next action's button stays in view
+    }
     this.iconBtn(actions, "📅", "Schedule", () => runAsync(async () => {
       const r = await pickDate(this.app, pt.scheduled, this.plugin.settings.firstDayOfWeek, {
         selectedLabel: "Scheduled",
@@ -4128,6 +4175,24 @@ export class DashboardView extends ItemView {
       await this.plugin.act(async () => ((await src.setDate(pt, "scheduled", r)) ? `“${plainText(pt.text)}” → ${r ?? "no date"}` : null));
       void this.render();
     }));
+  }
+
+  /**
+   * ⚡ Next — make this step the project's next action, in place of the one before (one tap, undoable);
+   * on the step that already is, the button is lit and a tap clears it.
+   */
+  private quickNextButton(parent: HTMLElement, pt: ProjectTask): void {
+    const words = plainText(pt.text) || "this step";
+    const b = parent.createEl("button", { cls: "brewin-quick-next" + (pt.isNext ? " is-next" : ""), text: "⚡ Next" });
+    b.setAttr("aria-pressed", String(pt.isNext));
+    b.setAttr("aria-label", pt.isNext ? `“${words}” is the next action — tap to clear it` : `Make “${words}” the next action`);
+    b.setAttr("data-focus", `quicknext:${pt.line}`);
+    b.addEventListener("click", (ev) => {
+      ev.stopPropagation();
+      const p = this.projects.find((x) => x.path === pt.projectPath);
+      if (!p) return;
+      void this.change(pt.isNext ? `${p.name}: no next action` : `${p.name} — next: ${words}`, () => this.plugin.projects.setNext(p.info, pt, !pt.isNext));
+    });
   }
 
   /** ▶ Focus — start the clock on the task at once; ⏸ Stop while it is the one timing. */
@@ -4319,10 +4384,13 @@ export class ProjectView extends DashboardView {
     await this.render();
   }
 
-  async onOpen(): Promise<void> {
-    this.registerEvent(this.app.vault.on("rename", (f, old) => {
-      if (old === this.standalonePath) this.followRename(f.path);
-    }));
-    await super.onOpen();
+  /** The project this tab shows, for the plugin's rename handling. */
+  get path(): string | null {
+    return this.standalonePath;
+  }
+
+  /** The project's note was renamed or moved: show it under its new path. */
+  retarget(path: string): void {
+    this.followRename(path);
   }
 }

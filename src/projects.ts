@@ -244,6 +244,31 @@ export function tagStep(lines: string[], line: number, raw: string): boolean {
 }
 
 /**
+ * Make one step THE next action: tag it `#next` and untag every other open step in the note, so the
+ * choice replaces the old one rather than adding to it. Done steps keep their tags; they are history.
+ * False when the step can't be found.
+ */
+export function makeNext(lines: string[], line: number, raw: string): boolean {
+  const at = lines[line] === raw ? line : lines.indexOf(raw);
+  if (at < 0 || !/- \[ \]/.test(lines[at])) return false;
+  for (let i = 0; i < lines.length; i++) {
+    const t = parseInlineTask(lines[i]);
+    if (!t || t.mark !== " ") continue;
+    if (i === at && !t.next) lines[i] = writeInlineTask(lines[i], { next: true }, "");
+    else if (i !== at && t.next) lines[i] = writeInlineTask(lines[i], { next: false }, "");
+  }
+  return true;
+}
+
+/** Take `#next` off a step: the project is left without that next action. */
+export function untagStep(lines: string[], line: number, raw: string): boolean {
+  const at = lines[line] === raw ? line : lines.indexOf(raw);
+  if (at < 0 || !/#next\b/.test(lines[at])) return false;
+  lines[at] = writeInlineTask(lines[at], { next: false }, "");
+  return true;
+}
+
+/**
  * A next action typed rather than chosen: a new open step tagged `#next`, first under the note's
  * `## Tasks` (it reads first because it is next) — or in a Tasks section of its own, before the log.
  */

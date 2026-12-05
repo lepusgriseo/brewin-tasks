@@ -324,3 +324,30 @@ test("the task-notes list goes in before the log, once; a note without a log get
   assert.equal(withTaskList(once), once);
   assert.match(withTaskList("# P\nSome text.\n\n"), /Some text\.\n\n## Task notes\n```brewin-project-tasks\n```\n$/);
 });
+
+import { makeNext, untagStep } from "../src/projects.ts";
+
+test("makeNext: the chosen step becomes the one next action; done steps keep theirs", () => {
+  const lines = ["## Tasks", "- [ ] Draft the brief #next", "- [ ] Book the venue 📅 2026-12-10", "  - [ ] Ask about parking #next", "- [x] Old one #next ✅ 2026-11-01", "## Log"];
+  assert.equal(makeNext(lines, 2, lines[2]), true);
+  assert.deepEqual(lines, ["## Tasks", "- [ ] Draft the brief", "- [ ] Book the venue 📅 2026-12-10 #next", "  - [ ] Ask about parking", "- [x] Old one #next ✅ 2026-11-01", "## Log"]);
+  // Choosing it again changes nothing.
+  const again = [...lines];
+  assert.equal(makeNext(again, 2, again[2]), true);
+  assert.deepEqual(again, lines);
+});
+
+test("makeNext finds a moved line by its words; refuses a done or missing one", () => {
+  const lines = ["- [ ] A", "- [ ] B #next"];
+  assert.equal(makeNext(lines, 5, "- [ ] A"), true);
+  assert.deepEqual(lines, ["- [ ] A #next", "- [ ] B"]);
+  assert.equal(makeNext(["- [x] Done"], 0, "- [x] Done"), false);
+  assert.equal(makeNext(["- [ ] A"], 0, "- [ ] Gone"), false);
+});
+
+test("untagStep takes #next off one step only", () => {
+  const lines = ["- [ ] A #next", "- [ ] B #next"];
+  assert.equal(untagStep(lines, 0, lines[0]), true);
+  assert.deepEqual(lines, ["- [ ] A", "- [ ] B #next"]);
+  assert.equal(untagStep(lines, 0, lines[0]), false);
+});

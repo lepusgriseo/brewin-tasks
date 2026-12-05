@@ -1,4 +1,4 @@
-import { App, FuzzySuggestModal, MarkdownFileInfo, MarkdownView, Menu, normalizePath, Notice, Platform, Plugin, TAbstractFile, TFile, WorkspaceLeaf } from "obsidian";
+import { EventRef, App, FuzzySuggestModal, MarkdownFileInfo, MarkdownView, Menu, normalizePath, Notice, Platform, Plugin, TAbstractFile, TFile, WorkspaceLeaf } from "obsidian";
 import { BrewinSettings, BrewinSettingTab, DEFAULT_SETTINGS, FOLDER_KEYS, IcsCalendar, NEW_CALENDAR_NAME, PROJECTS_CATEGORY, FEATURE_KEYS, FeatureKey, featureOn } from "./settings";
 import { IcsService } from "./icsService";
 import { ExternalEventModal } from "./externalEventModal";
@@ -145,6 +145,18 @@ export default class BrewinTasksPlugin extends Plugin {
 
     this.registerView(BREWIN_VIEW_TYPE, (leaf: WorkspaceLeaf) => new DashboardView(leaf, this));
     this.registerView(PROJECT_VIEW_TYPE, (leaf: WorkspaceLeaf) => new ProjectView(leaf, this));
+    // A project tab follows its note when it is renamed or moved — handled here rather than in the
+    // view, because a tab not shown since a restart is a placeholder with no view to hear the rename.
+    this.registerEvent(this.app.vault.on("rename", (file, old) => {
+      for (const leaf of this.app.workspace.getLeavesOfType(PROJECT_VIEW_TYPE)) {
+        if (leaf.view instanceof ProjectView) {
+          if (leaf.view.path === old) leaf.view.retarget(file.path);
+          continue;
+        }
+        const vs = leaf.getViewState();
+        if ((vs.state as { path?: unknown } | undefined)?.path === old) void leaf.setViewState({ ...vs, state: { ...vs.state, path: file.path } });
+      }
+    }));
     this.registerView(CALENDAR_VIEW_TYPE, (leaf: WorkspaceLeaf) => new CalendarView(leaf, this));
     this.registerView(TIME_VIEW_TYPE, (leaf: WorkspaceLeaf) => new TimeView(leaf, this));
 
@@ -381,6 +393,10 @@ export default class BrewinTasksPlugin extends Plugin {
     // A project note the Planner just wrote is read from what was written until the cache has it.
     // Registered first, so the redraw that follows the change reads the cache, not the stale copy.
     this.registerEvent(this.app.metadataCache.on("changed", (f) => this.projects.forget(f.path)));
+    // Brewin Habits says when a habit or routine changed: Today's routine cards redraw.
+    this.registerEvent((this.app.workspace as unknown as { on(name: string, cb: () => void): EventRef }).on("brewin-habits:changed", () => {
+      if (this.settings.showRoutines) this.refreshViews();
+    }));
     this.registerEvent(this.app.metadataCache.on("changed", (f) => onVaultChange(f)));
     // Checkbox tasks in other notes (noteTasks.ts): a note written is read again, and a change to one
     // that held them, or that now has an open box, redraws the views.
@@ -1011,7 +1027,9 @@ export default class BrewinTasksPlugin extends Plugin {
   /** A project in a tab of its own: the one already open for it, else a new tab. */
   async openProjectTab(path: string): Promise<void> {
     const { workspace } = this.app;
-    let leaf = workspace.getLeavesOfType(PROJECT_VIEW_TYPE).find((l) => (l.view as ProjectView).getState().path === path) ?? null;
+    // From the leaf's saved state, not its view: after a restart a background tab is a placeholder
+    // whose view has no state of its own until it is first shown.
+    let leaf = workspace.getLeavesOfType(PROJECT_VIEW_TYPE).find((l) => (l.getViewState().state as { path?: unknown } | undefined)?.path === path) ?? null;
     if (!leaf) {
       leaf = workspace.getLeaf("tab");
       await leaf.setViewState({ type: PROJECT_VIEW_TYPE, state: { path }, active: true });
@@ -1437,6 +1455,13 @@ export default class BrewinTasksPlugin extends Plugin {
     setting?.openTabById(this.manifest.id);
   }
 
+  /** Brewin Habits' routine API (1.9.0 and later), or null without it. */
+  habitsRoutines(): HabitsRoutineApi | null {
+    const p = (this.app as unknown as { plugins?: { plugins?: Record<string, { api?: Partial<HabitsRoutineApi> & { version?: number } }> } }).plugins?.plugins?.["brewin-habits"];
+    const api = p?.api;
+    return api?.version === 1 && typeof api.stacks === "function" && typeof api.tick === "function" && typeof api.tickNext === "function" ? (api as HabitsRoutineApi) : null;
+  }
+
   refreshViews(): void {
     for (const leaf of [...this.app.workspace.getLeavesOfType(BREWIN_VIEW_TYPE), ...this.app.workspace.getLeavesOfType(PROJECT_VIEW_TYPE)]) {
       if (leaf.view instanceof DashboardView) void leaf.view.render();
@@ -1525,4 +1550,30 @@ class ProjectTemplateSuggest extends FuzzySuggestModal<ProjectTemplate> {
   onChooseItem(t: ProjectTemplate): void {
     this.choose(t);
   }
+}
+
+/** What Brewin Habits' API offers for routines (its StackDay shape). */
+export interface HabitsRoutineStep {
+  key: string;
+  title: string;
+  done: boolean;
+  skip: string | null;
+  kind: "binary" | "count";
+  amount: number;
+  unit: string;
+}
+export interface HabitsRoutine {
+  path: string;
+  title: string;
+  icon: string;
+  done: number;
+  total: number;
+  next: HabitsRoutineStep | null;
+  steps: HabitsRoutineStep[];
+}
+export interface HabitsRoutineApi {
+  version: number;
+  stacks(iso?: string): HabitsRoutine[];
+  tick(path: string, key: string): Promise<string | null>;
+  tickNext(path?: string): Promise<string | null>;
 }

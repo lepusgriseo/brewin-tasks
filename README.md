@@ -20,6 +20,10 @@ Its plugin id is `brewin-tasks`; it is called Brewin Planner because it grew pas
   saved filters, and the calendar and time report. Reorder or hide anything in it. On a phone, or in
   a narrow pane, it becomes a drawer behind ☰. Drag a task onto Today, Tomorrow, Next week, Someday,
   Inbox, a project or a context to send it there.
+- **Habit routines on Today.** With Brewin Habits 1.9 or later, its routines (habit stacks: a few
+  habits done in order, like a morning and an evening routine) appear at the top of Today: the next
+  habit as one big tick, the rest as chips. *Show habit routines on Today* (Habits and Fitness
+  settings) turns them off.
 - **A board in every view.** Today, Week, Inbox, Attention and All each switch between **≡ List** and
   **▦ Board**, and a board's columns are whichever field you pick: status (your own statuses get columns
   beside the one they stand for), context, priority, project, or one of your attributes (choice, yes/no,
@@ -55,7 +59,9 @@ Its plugin id is `brewin-tasks`; it is called Brewin Planner because it grew pas
   tagged `#next` — nothing else; there is no `next:` property. Each project shows its first `#next`
   step (and how many more) and its deadline (`due:`) under its name; tap the step to edit it.
   **✓ Done** ticks that step, writes it into the note's log, and asks what's next: tap a step to tag
-  it `#next`, or type one and it's added under `## Tasks`, tagged. A project's page changes its status
+  it `#next`, or type one and it's added under `## Tasks`, tagged. On a project's page each step has
+  **⚡ Next**: one tap makes it the next action in place of the one before (one `#next` at a time);
+  on the current next action the button is lit, and a tap clears it. A project's page changes its status
   (active, waiting on something, parked, someday, done) and its deadline. The menu marks an active project
   with no open `#next` step 🚩, the same rule as Life HQ's Stalled list, and lists waiting projects
   with what they wait on. The Review's week has a projects step: each project's `#next` steps,

@@ -18,8 +18,10 @@ import {
   projectFromFrontmatter,
   ProjectStatus,
   statusPatch,
+  makeNext,
   tagStep,
   tickStep,
+  untagStep,
   withLogEntry,
   withNewStep,
   withProjectFields,
@@ -166,6 +168,15 @@ export class ProjectStore {
    * `#next` step is ticked with today's date and logged under today; the chosen step is tagged
    * `#next`, or a typed one is added as a new `#next` step.
    */
+  /** One tap on a step: it becomes the project's one next action (on), or stops being it (off). */
+  setNext(p: ProjectInfo, step: ProjectTask, on: boolean): Promise<ProjectInfo | null> {
+    return this.write(p, {}, (text) => {
+      const lines = text.split("\n");
+      const changed = on ? makeNext(lines, step.line, step.raw) : untagStep(lines, step.line, step.raw);
+      return changed ? lines.join("\n") : text;
+    });
+  }
+
   advance(p: ProjectInfo, o: { done: ProjectTask | null; promote: ProjectTask | null; add: string }): Promise<ProjectInfo | null> {
     return this.write(p, {}, (text) => {
       const lines = text.split("\n");
