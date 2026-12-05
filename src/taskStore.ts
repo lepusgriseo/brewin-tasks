@@ -1,3 +1,4 @@
+import { ProjectTaskSource } from "./projectTasks";
 import { App, normalizePath, TFile, TFolder } from "obsidian";
 import { BrewinSettings } from "./settings";
 import { applyTaskToFrontmatter, parentLinkpath, sanitizeFilename, taskFromFrontmatter, TASK_TAG, toWikilink } from "./task";
@@ -131,7 +132,7 @@ export class TaskStore {
       const task = taskFromFrontmatter(fm, file.path, file.basename, this.settings.statusFlags, this.settings.attributes);
       task.parentPath = this.resolveParentPath(task.parent, file.path);
       task.dependsOnPaths = this.resolveLinkPaths(task.dependsOn, file.path);
-      task.projectPath = this.resolveParentPath(task.project, file.path);
+      task.projectPath = this.resolveProjectPath(task.project, file.path);
       // The checklist in its body (its `- [ ]` lines), counted from the metadata cache — no read.
       const boxes = cache?.listItems?.filter((li) => li.task !== undefined) ?? [];
       task.checklist = boxes.length ? { done: boxes.filter((li) => li.task !== " ").length, total: boxes.length } : null;
@@ -146,6 +147,13 @@ export class TaskStore {
     if (!linkpath) return null;
     const dest = this.app.metadataCache.getFirstLinkpathDest(linkpath, sourcePath);
     return dest ? dest.path : null;
+  }
+
+  /** A `project:` link, resolved to a project note where one has the name (see ProjectTaskSource.resolve). */
+  private resolveProjectPath(project: string | null, sourcePath: string): string | null {
+    const linkpath = parentLinkpath(project);
+    if (!linkpath) return null;
+    return new ProjectTaskSource(this.app, this.settings).resolve(linkpath, sourcePath);
   }
 
   /** Same resolution as `resolveParentPath`, over a list — dangling links are dropped rather
@@ -304,7 +312,7 @@ export class TaskStore {
   async setProject(task: Task, projectPath: string | null): Promise<void> {
     const file = this.fileFor(task);
     if (!file) return;
-    const link = projectPath ? toWikilink(projectPath.split("/").pop()?.replace(/\.md$/, "") ?? projectPath) : null;
+    const link = projectPath ? new ProjectTaskSource(this.app, this.settings).linkTo(projectPath) : null;
     await writeProperties(this.app, file, (fm) => {
       if (link) fm.project = link;
       else delete fm.project;

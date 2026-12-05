@@ -30,10 +30,13 @@ import { PROJECTS_CATEGORY } from "./settings";
 import { PromptModal } from "./promptModal";
 import { ProjectSuggestModal } from "./projectSuggestModal";
 import { completionRefusal, isOpen } from "./status";
-import { toWikilink } from "./task";
 import { birthdayPage, birthdaysBetween, formatBirthDate, parseBirthDate, Person } from "./birthdays";
-import { deadline, deadlineLabel, isStalled, nextSteps, plainText, PROJECT_STATUSES, ProjectStatus, STATUS_GLYPH, STATUS_LABEL } from "./projects";
+import { deadline, deadlineLabel, isStalled, LogEntry, nextSteps, plainText, PROJECT_STATUSES, ProjectStatus, readLog, STATUS_GLYPH, STATUS_LABEL } from "./projects";
 import type { ProjectInfo } from "./projects";
+import { burnUp, doneDates, durationDays, forecast, Forecast, OUTLOOK_LABEL, progressOf as projectProgress, ProjectWork, readSteps, StepCounts, timeByWeek, weeklyCounts } from "./projectStats";
+import { burnUpChart, hours, seriesColor, sparkline, stackedWeeks, weekBars } from "./projectCharts";
+import { ProjectModal } from "./projectModal";
+import { ensureRoom } from "./capGuard";
 import { NextActionModal } from "./nextActionModal";
 import {
   canHideView,
@@ -139,6 +142,8 @@ export class DashboardView extends ItemView {
   /** Every task (unfiltered), for the current render pass — lets a row check its own
    *  dependencies without a redundant full re-fetch. */
   private allTasks: Task[] = [];
+  /** Each project note's steps (with their completion dates) and log, read when a project view shows. */
+  private details = new Map<string, { steps: StepCounts; log: LogEntry[] }>();
   /** Paths of parents whose subtasks are expanded (survives re-render). */
   private expanded = new Set<string>();
   /** Tasks whose checklist is open beneath their row (survives re-render)… */
@@ -229,13 +234,16 @@ export class DashboardView extends ItemView {
     // Checkbox tasks in other notes and open checklists are read here too, before anything is drawn,
     // so a redraw that has been overtaken stops before it touches the page.
     const wantsNotes = !this.project && (["today", "week", "attention", "all"] as DashView[]).includes(this.view);
-    const [projects, notes, checklists] = await Promise.all([
+    const wantsDetails = this.view === "projects" || !!this.project;
+    const [projects, notes, checklists, details] = await Promise.all([
       this.loadProjects(),
       wantsNotes ? this.plugin.noteTasks() : Promise.resolve([]),
       this.loadChecklists(),
+      wantsDetails ? this.loadDetails() : Promise.resolve(this.details),
     ]);
     if (seq !== this.renderSeq) return;
     this.projects = projects;
+    this.details = details;
     this.noteTaskList = notes;
     this.checklists = checklists;
     // The project shown on its own was finished, archived or renamed: fall back to the view under it.
@@ -349,10 +357,10 @@ export class DashboardView extends ItemView {
   }
 
   /** This view as a list or a board. */
-  private layout(): "list" | "board" | "timeline" {
+  private layout(): "list" | "board" | "timeline" | "overview" {
     const l = BOARD_DEFAULT[this.view] ? this.plugin.settings.layouts[this.view] ?? "list" : "list";
-    // A timeline is the Projects view's alone.
-    return l === "timeline" && this.view !== "projects" ? "list" : l;
+    // A timeline and an overview are the Projects view's alone.
+    return (l === "timeline" || l === "overview") && this.view !== "projects" ? "list" : l;
   }
 
   private isBoard(): boolean {
@@ -487,6 +495,11 @@ export class DashboardView extends ItemView {
     this.go({ view, project: null, context: null, flag: null, attr: null, query: "" });
   }
 
+  /** Open on one project's page — after the New project command makes one. */
+  showProject(path: string): void {
+    this.go({ view: "projects", project: path, context: null, flag: null, attr: null, query: "" });
+  }
+
   private go(next: Partial<DashState>): void {
     if (next.view !== undefined) this.view = next.view;
     if (next.project !== undefined) this.project = next.project;
@@ -513,6 +526,25 @@ export class DashboardView extends ItemView {
       .map((info) => ({ path: info.path, name: info.name, info, inline: lines.get(info.path) ?? [] }));
   }
 
+  /** Every project note's steps and log, for progress, the forecast and the activity list. */
+  private async loadDetails(): Promise<Map<string, { steps: StepCounts; log: LogEntry[] }>> {
+    const out = new Map<string, { steps: StepCounts; log: LogEntry[] }>();
+    await Promise.all(
+      this.plugin.projects.list().map(async (info) => {
+        const text = await this.plugin.projects.read(info.path);
+        out.set(info.path, { steps: readSteps(text), log: readLog(text) });
+      })
+    );
+    return out;
+  }
+
+  /** A project's work: its steps, and its task notes done or not. */
+  private work(path: string): ProjectWork {
+    const steps = this.details.get(path)?.steps ?? { open: 0, done: [] };
+    const tasks = this.allTasks.filter((t) => t.projectPath === path).map((t) => ({ done: t.status === "done", completed: t.completed }));
+    return { steps, tasks };
+  }
+
   /** The open checklists' items, read from their notes. */
   private async loadChecklists(): Promise<Map<string, ChecklistItem[]>> {
     const out = new Map<string, ChecklistItem[]>();
@@ -534,7 +566,7 @@ export class DashboardView extends ItemView {
     const proj = this.project ? this.projects.find((p) => p.path === this.project) : undefined;
     new CaptureModal(this.app, this.plugin.store, this.plugin.settings, () => runAsync(async () => this.render()))
       .withPreset({
-        project: proj ? { link: toWikilink(proj.name), name: proj.name } : null,
+        project: proj ? { link: new ProjectTaskSource(this.app, this.plugin.settings).linkTo(proj.path), name: proj.name } : null,
         contexts: this.contextFilter ? [this.contextFilter] : [],
       })
       .open();
@@ -603,10 +635,11 @@ export class DashboardView extends ItemView {
       const current = this.layout();
       const lay = actions.createDiv({ cls: "brewin-layout-seg" });
       // A phone's title bar has room for the symbols only; the names are their labels.
-      const options: (readonly ["list" | "board" | "timeline", string, string])[] = [
+      const options: (readonly ["list" | "board" | "timeline" | "overview", string, string])[] = [
         ["list", "≡", "List"],
         ["board", "▦", "Board"],
       ];
+      if (this.view === "projects") options.unshift(["overview", "📊", "Overview"]);
       if (this.view === "projects") options.push(["timeline", "▬", "Timeline"]);
       options.forEach(([value, icon, name]) => {
         const b = lay.createEl("button", { text: Platform.isPhone ? icon : `${icon} ${name}`, cls: current === value ? "active" : "" });
@@ -783,6 +816,8 @@ export class DashboardView extends ItemView {
         if (editing) this.editControls(item, key);
       }
       if (!listed.length) projBody.createDiv({ cls: "brewin-menu-empty", text: "No active projects." });
+      const add = projBody.createEl("button", { cls: "brewin-menu-add", text: "＋ New project" });
+      add.addEventListener("click", () => this.newProject());
     }
 
     // ── Contexts ── (they replace the old dropdown: tap to narrow the list, tap again to undo)
@@ -2459,10 +2494,17 @@ export class DashboardView extends ItemView {
     const src = new ProjectTaskSource(this.app, this.plugin.settings);
     const groups = this.activeProjects().map((p) => ({ p, notes: this.projectNotes(tasks, p.path) }));
     const waiting = this.projects.filter((p) => p.info.status === "waiting");
-    // Someday, and any project whose status HQ wouldn't recognise — parked either way.
+    const parkedOnes = this.projects.filter((p) => p.info.status === "parked");
+    // Someday, and any project whose status HQ wouldn't recognise.
     const parked = this.projects.filter((p) => p.info.status === "someday" || p.info.status === null);
-    if (!groups.length && !waiting.length && !parked.length) {
-      root.createDiv({ cls: "brewin-empty", text: `No projects in ${this.plugin.settings.projectsFolder}.` });
+    this.newProjectBar(root);
+    if (!groups.length && !waiting.length && !parked.length && !parkedOnes.length && !this.doneProjects().length) {
+      root.createDiv({ cls: "brewin-empty", text: `No projects in ${this.plugin.settings.projectsFolder} yet. Start one with ＋ New project.` });
+      return;
+    }
+    if (this.layout() === "overview") {
+      this.renderProjectOverview(root, today);
+      this.doneSection(root);
       return;
     }
     if (!groups.length) root.createDiv({ cls: "brewin-empty", text: "No active projects." });
@@ -2480,6 +2522,7 @@ export class DashboardView extends ItemView {
         link.addEventListener("click", () => this.go({ project: p.path }));
         head.createSpan({ cls: "brewin-count", text: String(notes.length + p.inline.length) });
         const body = col.createDiv({ cls: "brewin-board-body" });
+        this.projectMeta(body, p, today);
         this.projectBrief(body, p, today);
         for (const t of notes) this.card(body, t, today);
         for (const item of p.inline) this.projectCard(body, src, item, today);
@@ -2491,6 +2534,7 @@ export class DashboardView extends ItemView {
         link.addEventListener("click", () => this.go({ project: p.path }));
         const n = notes.length + p.inline.length;
         if (n) label.createSpan({ cls: "brewin-count", text: String(n) });
+        this.projectMeta(root, p, today);
         this.projectBrief(root, p, today);
         for (const t of notes) this.taskRow(root, t);
         for (const item of p.inline) this.projectRow(root, src, item, today);
@@ -2517,7 +2561,290 @@ export class DashboardView extends ItemView {
       }
     };
     parkedList("proj-waiting", "⏳ Waiting", waiting);
+    parkedList("proj-parked", "⏸ Parked", parkedOnes);
     parkedList("proj-someday", "💭 Someday", parked);
+    this.doneSection(root);
+  }
+
+  // ── 1.73: making and editing projects, their progress, the overview ──────────
+
+  /** The finished projects, most recently finished first. */
+  private doneProjects(): ProjectInfo[] {
+    return this.plugin.projects
+      .list()
+      .filter((p) => p.status === "done")
+      .sort((a, b) => (b.completed ?? "").localeCompare(a.completed ?? "") || a.name.localeCompare(b.name));
+  }
+
+  /** "＋ New project", above every layout of the Projects view. */
+  private newProjectBar(root: HTMLElement): void {
+    const bar = root.createDiv({ cls: "brewin-proj-newbar" });
+    const cap = this.plugin.settings.projectCap;
+    if (cap > 0) {
+      const active = this.activeProjects().length;
+      const dots = "●".repeat(Math.min(active, cap)) + "○".repeat(Math.max(0, cap - active));
+      bar.createSpan({ cls: "brewin-proj-cap" + (active >= cap ? " is-full" : ""), text: `${dots} ${active} of ${cap} active`, attr: { title: `The cap: at most ${cap} projects active at once` } });
+    }
+    const b = bar.createEl("button", { cls: "mod-cta brewin-proj-new", text: "＋ New project" });
+    b.addEventListener("click", () => this.newProject());
+  }
+
+  newProject(): void {
+    new ProjectModal(this.app, this.plugin, null, (path) => this.go({ view: "projects", project: path })).open();
+  }
+
+  private editProject(info: ProjectInfo): void {
+    new ProjectModal(this.app, this.plugin, info, (path) => {
+      if (this.project === info.path) this.project = path;
+      void this.render();
+    }).open();
+  }
+
+  /** The ⋯ menu on a project's page. */
+  private projectMenu(ev: MouseEvent, p: MenuProject): void {
+    const m = new Menu();
+    m.addItem((i) => i.setTitle("Edit project…").setIcon("pencil").onClick(() => this.editProject(p.info)));
+    m.addItem((i) => i.setTitle("Add to the log…").setIcon("notebook-pen").onClick(() => this.addLogEntry(p.info)));
+    m.addItem((i) => i.setTitle("Save as a template…").setIcon("copy-plus").onClick(() => this.saveAsTemplate(p.info)));
+    m.addSeparator();
+    m.addItem((i) => i.setTitle("Open the project note").setIcon("file-text").onClick(() => this.openNote(p.path)));
+    showMenuFor(m, ev);
+  }
+
+  private addLogEntry(info: ProjectInfo): void {
+    new PromptModal(this.app, {
+      title: `Log — ${info.name}`,
+      body: "A line under today's date in the project's log.",
+      placeholder: "Called the council: permit in two weeks",
+      cta: "Add",
+      onSubmit: (text) => {
+        if (text.trim()) void this.change(`Logged in ${info.name}`, () => this.plugin.projects.addLog(info, text));
+      },
+    }).open();
+  }
+
+  private saveAsTemplate(info: ProjectInfo): void {
+    new PromptModal(this.app, {
+      title: `Save ${info.name} as a template`,
+      body: `Its steps become a template for ＋ New project, open again, each dated step counted from the ${info.due ? "deadline" : "start"}. The log stays behind.`,
+      initial: `${info.name} template`,
+      cta: "Save template",
+      onSubmit: (name) => runAsync(async () => {
+        await this.plugin.act(async () => {
+          const r = await this.plugin.projects.saveAsTemplate(info, name);
+          return `Template “${r.file.basename}”: ${r.steps} step${r.steps === 1 ? "" : "s"}${r.offsets ? `, ${r.offsets} dated` : ""}`;
+        });
+      }),
+    }).open();
+  }
+
+  /** Area and the user's own attributes, as chips. */
+  private projectChips(parent: HTMLElement, info: ProjectInfo, onlyOnRow: boolean): void {
+    const values = this.plugin.projects.attrsOf(info.path);
+    const chips: string[] = [];
+    if (info.area) chips.push(`🗂 ${info.area}`);
+    for (const a of this.plugin.settings.projectAttributes) {
+      if (onlyOnRow && !a.onRow) continue;
+      const v = values[a.key];
+      if (v === undefined) continue;
+      const c = attrChip(a, v);
+      if (c) chips.push(c);
+    }
+    if (!chips.length) return;
+    const row = parent.createDiv({ cls: "brewin-proj-attrs" });
+    for (const c of chips) row.createSpan({ cls: "brewin-chip-mini brewin-proj-attr", text: c });
+  }
+
+  /** How it's going, in a few words: "On track · 3/10 · done about 12 Jan". */
+  private outlookText(f: Forecast, info: ProjectInfo): string {
+    if (f.outlook === "finished") return OUTLOOK_LABEL.finished;
+    const finish = f.finish ? `finished about ${shortDate(f.finish)}` : "";
+    if (f.outlook === "on-track" || f.outlook === "at-risk") return `${OUTLOOK_LABEL[f.outlook]} · ${finish}${info.due ? `, deadline ${shortDate(info.due)}` : ""}`;
+    if (f.outlook === "open-ended") return finish ? `No deadline · ${finish}` : OUTLOOK_LABEL["open-ended"];
+    if (f.outlook === "late") return `${OUTLOOK_LABEL.late}${finish ? ` · ${finish}` : ""}`;
+    return OUTLOOK_LABEL[f.outlook];
+  }
+
+  /** A thin progress bar with its numbers, and the outlook beside it. */
+  private progressLine(parent: HTMLElement, info: ProjectInfo, today: string): void {
+    const w = this.work(info.path);
+    const prog = projectProgress(w);
+    const line = parent.createDiv({ cls: "brewin-proj-progress" });
+    if (prog.total) {
+      const pct = Math.round(prog.ratio * 100);
+      const bar = line.createDiv({ cls: "brewin-goal-bar brewin-proj-bar", attr: { role: "progressbar", "aria-valuemin": "0", "aria-valuemax": "100", "aria-valuenow": String(pct), "aria-label": `${prog.done} of ${prog.total} done` } });
+      bar.createDiv({ cls: "brewin-goal-fill" }).style.width = `${pct}%`;
+      line.createSpan({ cls: "brewin-proj-progress-num", text: `${prog.done}/${prog.total}` });
+    }
+    if (info.status !== "active" && info.status !== "waiting") return;
+    const f = forecast(w, { today, due: info.due, started: info.started });
+    if (!prog.total && f.outlook === "early") return;
+    line.createSpan({ cls: `brewin-proj-outlook is-${f.outlook}`, text: this.outlookText(f, info) });
+  }
+
+  /** Under a project's name in the list and on the board: its chips and its progress. */
+  private projectMeta(parent: HTMLElement, p: MenuProject, today: string): void {
+    this.projectChips(parent, p.info, true);
+    this.progressLine(parent, p.info, today);
+  }
+
+  /** 📈 Progress on a project's page: the bar, the forecast, the burn-up, and focus time by week. */
+  private renderProjectProgress(root: HTMLElement, p: MenuProject, today: string): void {
+    const w = this.work(p.path);
+    const prog = projectProgress(w);
+    const head = this.sectionHeader(root, "📈 Progress", prog.done);
+    const body = root.createDiv({ cls: "brewin-proj-section" });
+    this.foldable(head, body, "proj-progress");
+    if (!prog.total) {
+      body.createDiv({ cls: "brewin-empty", text: "No steps yet. Add some to the project note, or tasks with ＋, and progress shows here." });
+      return;
+    }
+    this.progressLine(body, p.info, today);
+    const f = forecast(w, { today, due: p.info.due, started: p.info.started });
+    const { undated } = doneDates(w);
+    const words = [
+      `${prog.done} of ${prog.total} done`,
+      f.pace ? `${f.pace % 1 ? f.pace.toFixed(1) : f.pace} a week lately` : "nothing done in the last 4 weeks",
+      undated ? `${undated} ticked without a date (counted from the start)` : "",
+    ].filter(Boolean);
+    body.createDiv({ cls: "brewin-proj-forecast", text: words.join(" · ") });
+    const chart = body.createDiv({ cls: "brewin-chart-box" });
+    burnUpChart(chart, burnUp(w, { started: p.info.started, due: p.info.due, today }), f);
+    chart.createDiv({ cls: "brewin-chart-legend", text: "Line: done by week · dashed: forecast · level line: all the work · 🏁 deadline" });
+    const time = timeByWeek(this.allTasks.filter((t) => t.projectPath === p.path), today, 8);
+    if (time.some((r) => r.minutes[p.path])) {
+      const box = body.createDiv({ cls: "brewin-chart-box" });
+      box.createDiv({ cls: "brewin-chart-title", text: "Focus time, by week" });
+      weekBars(box, time.map((r) => ({ week: r.week, count: Math.round(r.minutes[p.path] ?? 0) })), "Focus minutes logged on this project's tasks, by week");
+    }
+  }
+
+  /** 🗒 Activity: the project's log, newest first, and a line of your own. */
+  private renderActivity(root: HTMLElement, p: MenuProject): void {
+    const log = this.details.get(p.path)?.log ?? [];
+    const head = this.sectionHeader(root, "🗒 Activity", log.length);
+    const body = root.createDiv({ cls: "brewin-proj-section brewin-proj-log" });
+    this.foldable(head, body, "proj-activity");
+    const add = body.createEl("button", { cls: "brewin-chip-mini brewin-proj-log-add", text: "＋ Add to the log" });
+    add.addEventListener("click", () => this.addLogEntry(p.info));
+    if (!log.length) {
+      body.createDiv({ cls: "brewin-empty", text: "Nothing logged yet. Steps finished here, status and deadline changes, and your own notes are kept in the note's ## Log." });
+      return;
+    }
+    const shown = this.folded.has("proj-log-all") ? log : log.slice(0, 12);
+    let day = "";
+    for (const e of shown) {
+      if (e.date !== day) {
+        day = e.date;
+        body.createDiv({ cls: "brewin-proj-log-day", text: e.date ? shortDate(e.date) : "Undated" });
+      }
+      body.createDiv({ cls: "brewin-proj-log-entry", text: plainText(e.text) });
+    }
+    if (log.length > shown.length) {
+      const more = body.createEl("button", { cls: "brewin-chip-mini", text: `Show all ${log.length}` });
+      more.addEventListener("click", () => {
+        this.folded.add("proj-log-all");
+        void this.renderBody();
+      });
+    }
+  }
+
+  /** ✓ Done: finished projects, how long they ran and what got done; reopen one from here. */
+  private doneSection(root: HTMLElement): void {
+    const done = this.doneProjects();
+    if (!done.length) return;
+    const head = this.sectionHeader(root, "✓ Done", done.length);
+    const body = root.createDiv();
+    // Folded until opened: the finished pile isn't what the view is for.
+    if (!this.folded.has("proj-done-open")) this.folded.add("proj-done");
+    this.foldable(head, body, "proj-done");
+    head.addEventListener("click", () => this.folded.add("proj-done-open"));
+    for (const info of done) {
+      const row = body.createDiv({ cls: "brewin-proj-row brewin-proj-done-row" });
+      row.createSpan({ cls: "brewin-task-link", text: info.name }).addEventListener("click", () => this.openNote(info.path));
+      const w = this.work(info.path);
+      const prog = projectProgress(w);
+      const days = durationDays(info.started, info.completed);
+      const meta = [info.completed ? `finished ${shortDate(info.completed)}` : "", days ? `${days} day${days === 1 ? "" : "s"}` : "", prog.total ? `${prog.done}/${prog.total} done` : ""].filter(Boolean).join(" · ");
+      if (meta) row.createSpan({ cls: "brewin-proj-row-meta", text: meta });
+      const again = row.createEl("button", { cls: "brewin-chip-mini", text: "Reopen" });
+      again.setAttr("aria-label", `Reopen ${info.name} as active`);
+      again.addEventListener("click", () => runAsync(async () => {
+        if (!(await ensureRoom(this.app, this.plugin, info.path, info.name))) return;
+        await this.change(`${info.name} is active again`, () => this.plugin.projects.setStatus(info, "active"));
+      }));
+    }
+  }
+
+  /**
+   * 📊 Overview: the cap, this week in numbers, a card per live project (progress, outlook, a
+   * sparkline of its burn-up, its next action), things done per week, and focus time per project.
+   */
+  private renderProjectOverview(root: HTMLElement, today: string): void {
+    const live = this.projects.filter((p) => p.info.status === "active" || p.info.status === "waiting");
+    const all = this.plugin.projects.list();
+    const dates = all.flatMap((info) => doneDates(this.work(info.path)).dated);
+    const weeks = weeklyCounts(dates, today, 12);
+    const thisWeek = weeks[weeks.length - 1]?.count ?? 0;
+    const lastWeek = weeks[weeks.length - 2]?.count ?? 0;
+    const forecasts = live.map((p) => ({ p, f: forecast(this.work(p.path), { today, due: p.info.due, started: p.info.started }) }));
+    const count = (o: string[]) => forecasts.filter((x) => o.includes(x.f.outlook)).length;
+    const time = timeByWeek(this.allTasks, today, 8);
+    const minutesThisWeek = Object.values(time[time.length - 1]?.minutes ?? {}).reduce((a, b) => a + b, 0);
+
+    const tiles = root.createDiv({ cls: "brewin-proj-tiles" });
+    const tile = (big: string, small: string, cls = "") => {
+      const t = tiles.createDiv({ cls: `brewin-proj-tile ${cls}` });
+      t.createDiv({ cls: "brewin-proj-tile-big", text: big });
+      t.createDiv({ cls: "brewin-proj-tile-small", text: small });
+    };
+    const cap = this.plugin.settings.projectCap;
+    const active = this.activeProjects().length;
+    tile(cap ? `${active}/${cap}` : String(active), cap ? "active, of the cap" : "active", cap && active > cap ? "is-bad" : "");
+    tile(String(thisWeek), `done this week · ${lastWeek} last week`);
+    tile(String(count(["on-track", "finished"])), `on track · ${count(["at-risk", "late"])} at risk · ${count(["stalled"])} stalled`, count(["at-risk", "late", "stalled"]) ? "is-warn" : "");
+    tile(hours(minutesThisWeek), "focus time this week");
+
+    if (!live.length) root.createDiv({ cls: "brewin-empty", text: "No active or waiting projects." });
+    const order: Record<string, number> = { late: 0, "at-risk": 1, stalled: 2, early: 3, "open-ended": 4, "on-track": 5, finished: 6 };
+    const cards = root.createDiv({ cls: "brewin-proj-cards" });
+    for (const { p, f } of forecasts.sort((a, b) => order[a.f.outlook] - order[b.f.outlook] || a.p.name.localeCompare(b.p.name))) {
+      const card = cards.createDiv({ cls: `brewin-proj-card is-${f.outlook}` });
+      const head = card.createDiv({ cls: "brewin-proj-card-head" });
+      const name = pressable(head.createSpan({ cls: "brewin-task-link brewin-proj-card-name", text: p.name }), { label: `${p.name} — show the project` });
+      name.addEventListener("click", () => this.go({ project: p.path }));
+      const st = p.info.status;
+      if (st) head.createSpan({ cls: `brewin-proj-card-status is-${st}`, text: `${STATUS_GLYPH[st]} ${STATUS_LABEL[st]}` });
+      this.projectChips(card, p.info, true);
+      this.progressLine(card, p.info, today);
+      const b = burnUp(this.work(p.path), { started: p.info.started, due: null, today });
+      sparkline(card, b.weeks.slice(-12).map((x) => x.done), `${p.name}: done by week, last 12 weeks`);
+      const next = nextSteps(p.inline)[0];
+      card.createDiv({ cls: "brewin-proj-card-next", text: next ? `→ ${plainText(next.text)}` : isStalled(p.info, p.inline) ? "🚩 No next action" : "No next action" });
+    }
+
+    const chartBox = (title: string) => {
+      const box = root.createDiv({ cls: "brewin-chart-box" });
+      box.createDiv({ cls: "brewin-chart-title", text: title });
+      return box;
+    };
+    weekBars(chartBox("Done per week, all projects"), weeks, `Steps and tasks done per week, last 12 weeks: ${thisWeek} this week`);
+    const series = all
+      .filter((info) => time.some((r) => r.minutes[info.path]))
+      .map((info) => ({ key: info.path, name: info.name }));
+    const tbox = chartBox("Focus time per project");
+    if (!series.length) {
+      tbox.createDiv({ cls: "brewin-empty", text: "Time logged with the focus timer on a project's tasks shows here, week by week." });
+    } else {
+      stackedWeeks(tbox, time, series, "Focus time per project, by week");
+      const legend = tbox.createDiv({ cls: "brewin-chart-keys" });
+      series.forEach((s, i) => {
+        const k = legend.createSpan({ cls: "brewin-chart-key" });
+        k.createSpan({ cls: "brewin-chart-swatch" }).style.setProperty("background", seriesColor(i));
+        const total = time.reduce((n, r) => n + (r.minutes[s.key] ?? 0), 0);
+        k.createSpan({ text: `${s.name} · ${hours(total)}` });
+      });
+    }
   }
 
   /**
@@ -2567,6 +2894,13 @@ export class DashboardView extends ItemView {
     });
     status.setAttr("aria-label", "Change the project's status");
     status.addEventListener("click", (ev) => this.statusMenu(ev, p));
+    const add = chips.createEl("button", { cls: "brewin-proj-status brewin-proj-addtask", text: "＋ New task" });
+    add.setAttr("aria-label", `New task in ${p.name}`);
+    add.addEventListener("click", () => this.newTask());
+    const edit = chips.createEl("button", { cls: "brewin-proj-status brewin-proj-edit", text: "✎ Edit" });
+    edit.setAttr("aria-label", "Edit the project: name, status, area, goal, dates and your attributes");
+    edit.addEventListener("click", () => this.editProject(p.info));
+
     const d = deadline(p.info, today);
     const due = chips.createEl("button", {
       cls: "brewin-proj-status brewin-proj-deadline" + (d?.overdue ? " is-overdue" : ""),
@@ -2582,10 +2916,15 @@ export class DashboardView extends ItemView {
       chip.setAttr("aria-label", `Serves the goal ${goal.basename} — show the goals`);
       chip.addEventListener("click", () => this.go({ view: "goals", project: null }));
     }
+    const more = chips.createEl("button", { cls: "clickable-icon brewin-proj-more" });
+    setIcon(more, "more-horizontal");
+    more.setAttr("aria-label", "More: log, template, note");
+    more.addEventListener("click", (ev) => this.projectMenu(ev, p));
     if (st === "waiting") {
       const w = pressable(head.createDiv({ cls: "brewin-proj-waiting", text: p.info.waitingOn ? `⏳ Waiting on ${p.info.waitingOn}` : "⏳ Waiting — on what?" }));
       w.addEventListener("click", () => this.changeStatus(p, "waiting"));
     }
+    this.projectChips(head, p.info, false);
     // The deadline is a chip above, so the brief below carries only the next action.
     this.projectBrief(head, p, today, false);
   }
@@ -2690,6 +3029,13 @@ export class DashboardView extends ItemView {
       }).open();
       return;
     }
+    if (status === "active") {
+      runAsync(async () => {
+        if (!(await ensureRoom(this.app, this.plugin, p.path, p.name))) return;
+        await this.change(`${p.name}: ${STATUS_LABEL[status]}`, () => store.setStatus(p.info, status));
+      });
+      return;
+    }
     void this.change(`${p.name}: ${STATUS_LABEL[status]}`, () => store.setStatus(p.info, status));
   }
 
@@ -2791,6 +3137,7 @@ export class DashboardView extends ItemView {
     const p = this.projects.find((x) => x.path === this.project);
     if (!p) return;
     this.projectHead(root, p, today);
+    this.renderProjectProgress(root, p, today);
     const src = new ProjectTaskSource(this.app, this.plugin.settings);
     const notes = this.projectNotes(tasks, p.path);
     // Checkbox lines carry no contexts, so narrowing to a context leaves only the task notes.
@@ -2802,12 +3149,14 @@ export class DashboardView extends ItemView {
         cls: "brewin-empty",
         text: narrowed ? "Nothing in this project matches." : "Nothing open in this project. Add a task with ＋, or move one here from its ⋯ menu.",
       });
+      this.renderActivity(root, p);
       return;
     }
     if (notes.length) {
       this.sectionHeader(root, "📝 Tasks", notes.length);
       const body = root.createDiv();
-      notes.forEach((t) => this.taskRow(body, t));
+      // Not on the calendar yet: one tap starts the clock on it.
+      notes.forEach((t) => this.taskRow(body, t, false, false, { quickFocus: !t.scheduled }));
     }
     if (lines.length) {
       const head = this.sectionHeader(root, "📄 In the project note", lines.length);
@@ -2815,6 +3164,7 @@ export class DashboardView extends ItemView {
       const body = root.createDiv();
       lines.forEach((pt) => this.projectRow(body, src, pt, today));
     }
+    this.renderActivity(root, p);
   }
 
   /**
@@ -2880,7 +3230,7 @@ export class DashboardView extends ItemView {
     items.forEach((t) => this.taskRow(body, t));
   }
 
-  private taskRow(parent: HTMLElement, task: Task, isDone = false, isSubtask = false, opts: { triage?: boolean } = {}): void {
+  private taskRow(parent: HTMLElement, task: Task, isDone = false, isSubtask = false, opts: { triage?: boolean; quickFocus?: boolean } = {}): void {
     const row = parent.createDiv({ cls: "brewin-task-row" + (isSubtask ? " brewin-subtask-row" : "") });
 
     const kids = childrenOf(this.index, task);
@@ -3097,6 +3447,7 @@ export class DashboardView extends ItemView {
 
     if (!isDone) {
       const actions = row.createDiv({ cls: "brewin-task-actions" });
+      if (opts.quickFocus) this.quickFocusButton(actions, task);
       this.iconBtn(actions, "✏️", `Edit “${task.title}”`, () => this.editTask(task), `edit:${task.path}`);
       this.iconBtn(actions, "📅", `Reschedule “${task.title}”`, () => runAsync(async () => {
         const r = await pickDate(this.app, task.scheduled, this.plugin.settings.firstDayOfWeek, {
@@ -3471,6 +3822,19 @@ export class DashboardView extends ItemView {
       });
       if (r === undefined) return;
       await this.plugin.act(async () => ((await src.setDate(pt, "scheduled", r)) ? `“${plainText(pt.text)}” → ${r ?? "no date"}` : null));
+      void this.render();
+    }));
+  }
+
+  /** ▶ Focus — start the clock on the task at once; ⏸ Stop while it is the one timing. */
+  private quickFocusButton(parent: HTMLElement, task: Task): void {
+    const timing = this.plugin.timer.isRunning(task.path);
+    const b = parent.createEl("button", { cls: "brewin-quick-focus" + (timing ? " is-timing" : ""), text: timing ? "⏸ Stop" : "▶ Focus" });
+    b.setAttr("aria-label", timing ? `Stop the clock on “${task.title}” and log the time` : `Start the focus timer on “${task.title}”`);
+    b.setAttr("data-focus", `quickfocus:${task.path}`);
+    b.addEventListener("click", () => runAsync(async () => {
+      if (timing) await this.plugin.pauseTimer();
+      else await this.plugin.quickFocus(task);
       void this.render();
     }));
   }

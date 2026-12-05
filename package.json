@@ -1,6 +1,6 @@
 {
   "name": "brewin-tasks",
-  "version": "1.72.2",
+  "version": "1.73.0",
   "description": "First-party personal task manager for Obsidian",
   "main": "main.js",
   "type": "module",

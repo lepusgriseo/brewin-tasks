@@ -674,7 +674,7 @@ export class CaptureModal extends Modal {
     projectBtn.addEventListener("click", () => {
       const projects = new ProjectTaskSource(this.app, this.settings).listProjects(true);
       new ProjectSuggestModal(this.app, projects, (picked) => {
-        this.project = toWikilink(picked.name);
+        this.project = new ProjectTaskSource(this.app, this.settings).linkTo(picked.path);
         this.projectTitle = picked.name;
         renderProject();
       }).open();

@@ -5,14 +5,21 @@
 // rules, so the Planner and the HQ note can never disagree about which projects are stalled.
 
 import { coerceISO } from "./dates";
-import { displayText, writeInlineTask } from "./inlineTask";
+import { displayText, parseInlineTask, writeInlineTask } from "./inlineTask";
+import { AttrValue } from "./attributes";
+import { yamlString } from "./yaml";
 
-export type ProjectStatus = "active" | "waiting" | "someday" | "done";
-export const PROJECT_STATUSES: ProjectStatus[] = ["active", "waiting", "someday", "done"];
+/**
+ * Parked is a real project put away on purpose, with its state kept (the cap's "everything else is
+ * Parked or Someday"); Someday is an idea not yet a commitment. Both are out of the active three.
+ */
+export type ProjectStatus = "active" | "waiting" | "parked" | "someday" | "done";
+export const PROJECT_STATUSES: ProjectStatus[] = ["active", "waiting", "parked", "someday", "done"];
 
 export const STATUS_LABEL: Record<ProjectStatus, string> = {
   active: "Active",
   waiting: "Waiting",
+  parked: "Parked",
   someday: "Someday",
   done: "Done",
 };
@@ -21,6 +28,7 @@ export const STATUS_LABEL: Record<ProjectStatus, string> = {
 export const STATUS_GLYPH: Record<ProjectStatus, string> = {
   active: "●",
   waiting: "◐",
+  parked: "⏸",
   someday: "○",
   done: "✓",
 };
@@ -35,6 +43,10 @@ export interface ProjectInfo {
   /** The day it began (`started:`), for the timeline. */
   started: string | null;
   completed: string | null;
+  /** Its area of life or work (`area:`), "" for none. */
+  area: string;
+  /** The goal it serves, as written (`goal: "[[…]]"`), "" for none. */
+  goal: string;
 }
 
 const text = (v: unknown): string => (typeof v === "string" ? v.trim() : typeof v === "number" ? String(v) : "");
@@ -50,6 +62,8 @@ export function projectFromFrontmatter(path: string, name: string, fm: Record<st
     due: coerceISO(fm?.due),
     started: coerceISO(fm?.started),
     completed: coerceISO(fm?.completed),
+    area: text(fm?.area),
+    goal: text(fm?.goal),
   };
 }
 
@@ -97,6 +111,8 @@ export function stepText(body: string): string {
  */
 export function plainText(s: string): string {
   return s
+    // [label](address) — a web or obsidian:// link — reads as its label.
+    .replace(/(^|[^!])\[([^\]]+)\]\([^)\s]+(?:\s+"[^"]*")?\)/g, "$1$2")
     .replace(/\[\[([^\]|]*)\|([^\]]*)\]\]/g, "$2")
     .replace(/\[\[([^\]]*)\]\]/g, (_, target: string) => target.split("#")[0].split("/").pop() ?? target)
     .replace(/(\*\*|__)(.+?)\1/g, "$2")
@@ -115,25 +131,45 @@ export function promoteCandidates<T extends { isNext: boolean }>(steps: readonly
 export interface ProjectPatch {
   status?: ProjectStatus;
   waiting_on?: string;
+  area?: string;
+  goal?: string;
   due?: string | null;
+  started?: string | null;
   completed?: string | null;
   modified?: string;
 }
 
+type FieldKey = keyof ProjectPatch;
+
 /** Where a key goes when the note doesn't have it yet — beside the field it is read with. */
-const AFTER: Record<keyof ProjectPatch, string[]> = {
+const AFTER: Record<FieldKey, string[]> = {
   status: ["tags"],
   waiting_on: ["status"],
+  area: ["waiting_on", "status"],
+  goal: ["area", "waiting_on", "status"],
   due: ["goal", "area", "waiting_on"],
+  started: ["due", "goal", "area"],
   completed: ["started", "due"],
   modified: ["completed", "started"],
 };
 
-const STRING_KEYS = new Set<keyof ProjectPatch>(["waiting_on"]);
+const STRING_KEYS = new Set<FieldKey>(["waiting_on", "goal"]);
 
-function yamlLine(key: keyof ProjectPatch, value: string | null): string {
+function yamlLine(key: FieldKey, value: string | null): string {
   if (STRING_KEYS.has(key)) return `${key}: ${JSON.stringify(value ?? "")}`; // a JSON string is a valid YAML one
+  if (key === "area") return `${key}: ${value ? yamlString(value) : '""'}`;
   return value ? `${key}: ${value}` : `${key}:`;
+}
+
+/**
+ * An attribute's value as one frontmatter line: text and links quoted where YAML needs it (a link
+ * always, as Obsidian writes them), numbers, yes/no and dates bare.
+ */
+export function attrLine(key: string, v: AttrValue): string {
+  if (typeof v === "number" || typeof v === "boolean") return `${key}: ${String(v)}`;
+  if (/^\d{4}-\d{2}-\d{2}$/.test(v)) return `${key}: ${v}`;
+  if (v.startsWith("[[")) return `${key}: ${JSON.stringify(v)}`;
+  return `${key}: ${yamlString(v)}`;
 }
 
 /**
@@ -142,11 +178,32 @@ function yamlLine(key: keyof ProjectPatch, value: string | null): string {
  * Strings are written quoted (`waiting_on: "…"`), dates bare, and a cleared date as `due:`, the way the
  * project template writes them.
  */
-export function withProjectFields(text: string, patch: ProjectPatch): string {
+export function withProjectFields(text: string, patch: ProjectPatch, extra: Record<string, AttrValue | null> = {}): string {
   const m = /^---\n(?:([\s\S]*?)\n)?---(\n|$)/.exec(text);
   const lines = m?.[1] ? m[1].split("\n") : [];
   const keyAt = (key: string) => lines.findIndex((l) => l.startsWith(`${key}:`));
-  for (const key of Object.keys(patch) as (keyof ProjectPatch)[]) {
+  /** A key's line and any lines its value runs on to (a list, a folded string). */
+  const span = (at: number) => {
+    let end = at + 1;
+    while (end < lines.length && /^(\s|- )/.test(lines[end])) end++;
+    return end - at;
+  };
+  // Attributes of the user's own: set, replaced, or taken out of the note when cleared.
+  for (const [key, v] of Object.entries(extra)) {
+    const at = keyAt(key);
+    if (v === null || v === "") {
+      if (at >= 0) lines.splice(at, span(at));
+      continue;
+    }
+    const line = attrLine(key, v);
+    if (at >= 0) lines.splice(at, span(at), line);
+    else {
+      const mod = keyAt("modified");
+      if (mod >= 0) lines.splice(mod, 0, line);
+      else lines.push(line);
+    }
+  }
+  for (const key of Object.keys(patch) as FieldKey[]) {
     const line = yamlLine(key, patch[key] ?? null);
     const at = keyAt(key);
     if (at >= 0) {
@@ -243,7 +300,10 @@ export function applyPatch(p: ProjectInfo, patch: ProjectPatch): ProjectInfo {
     status: patch.status ?? p.status,
     waitingOn: patch.waiting_on !== undefined ? patch.waiting_on.trim() : p.waitingOn,
     due: patch.due !== undefined ? patch.due : p.due,
+    started: patch.started !== undefined ? patch.started : p.started,
     completed: patch.completed !== undefined ? patch.completed : p.completed,
+    area: patch.area !== undefined ? patch.area.trim() : p.area,
+    goal: patch.goal !== undefined ? patch.goal : p.goal,
   };
 }
 
@@ -255,4 +315,191 @@ export function statusPatch(p: ProjectInfo, status: ProjectStatus, today: string
   if (status === "done") patch.completed = today;
   else if (p.completed) patch.completed = null;
   return patch;
+}
+
+/** The log line a status change leaves: "Status: Active → Waiting (on the landlord)". */
+export function statusLogLine(from: ProjectStatus | null, to: ProjectStatus, waitingOn = ""): string {
+  const was = from ? STATUS_LABEL[from] : "No status";
+  return `Status: ${was} → ${STATUS_LABEL[to]}${to === "waiting" && waitingOn.trim() ? ` (on ${waitingOn.trim()})` : ""}`;
+}
+
+/** Properties a project note uses for itself: a project attribute can't take one. */
+export const PROJECT_FIELDS = ["status", "waiting_on", "area", "goal", "due", "started", "completed", "season", "type", "up", "tags", "modified", "aliases", "cssclasses", "planner_template", "from"];
+
+// ── The cap ───────────────────────────────────────────────────────────────────
+
+/**
+ * Whether making `path` active would go over the cap: the other active projects, and whether there
+ * is room. A cap of 0 means no cap.
+ */
+export function capRoom(projects: readonly ProjectInfo[], cap: number, path: string | null): { active: ProjectInfo[]; room: boolean } {
+  const active = projects.filter((p) => p.status === "active" && p.path !== path);
+  return { active, room: cap <= 0 || active.length < cap };
+}
+
+// ── The log ───────────────────────────────────────────────────────────────────
+
+export interface LogEntry {
+  date: string;
+  text: string;
+}
+
+/**
+ * The note's `## Log`, newest day first, each day's lines in the order written. A bullet before any
+ * dated heading (an old hand-kept log) is kept with no date as "".
+ */
+export function readLog(text: string): LogEntry[] {
+  const lines = text.split("\n");
+  const start = lines.findIndex((l) => /^##\s+Log\s*$/.test(l));
+  if (start < 0) return [];
+  const days: { date: string; items: string[] }[] = [];
+  let cur: { date: string; items: string[] } | null = null;
+  for (let i = start + 1; i < lines.length; i++) {
+    const l = lines[i];
+    if (/^#{1,2}\s/.test(l)) break;
+    const h = /^###\s+(.*)$/.exec(l);
+    if (h) {
+      cur = { date: coerceISO(h[1].trim()) ?? h[1].trim(), items: [] };
+      days.push(cur);
+      continue;
+    }
+    const b = /^\s*[-*]\s+(.*)$/.exec(l);
+    if (!b || /^\[.\]/.test(b[1])) continue;
+    if (!cur) {
+      cur = { date: "", items: [] };
+      days.push(cur);
+    }
+    cur.items.push(b[1].trim());
+  }
+  const dated = days.filter((d) => d.date).sort((a, b) => b.date.localeCompare(a.date));
+  const undated = days.filter((d) => !d.date);
+  return [...dated, ...undated].flatMap((d) => d.items.map((t) => ({ date: d.date, text: t })));
+}
+
+// ── A new project ─────────────────────────────────────────────────────────────
+
+export interface NewProject {
+  name: string;
+  status: ProjectStatus;
+  waitingOn: string;
+  area: string;
+  goal: string;
+  due: string | null;
+  started: string | null;
+  /** What finished looks like, a sentence or two. */
+  doneLooksLike: string;
+  /** The first next action, if one is known. */
+  firstStep: string;
+  attrs: Record<string, AttrValue>;
+}
+
+/**
+ * The note for a project made from the project window: frontmatter as the vault's project notes
+ * have it, then *Done looks like*, *Tasks* (the first step tagged `#next`) and a *Log* that records
+ * the start.
+ */
+export function newProjectNote(p: NewProject, o: { today: string; hub: string }): string {
+  const fm = [
+    "---",
+    `up: ${JSON.stringify(`[[${o.hub}]]`)}`,
+    "tags:",
+    "  - project",
+    `status: ${p.status}`,
+    `waiting_on: ${JSON.stringify(p.status === "waiting" ? p.waitingOn.trim() : "")}`,
+    `area: ${p.area.trim() ? yamlString(p.area.trim()) : '""'}`,
+    `goal: ${JSON.stringify(p.goal)}`,
+    p.due ? `due: ${p.due}` : "due:",
+    p.started ? `started: ${p.started}` : "started:",
+    p.status === "done" ? `completed: ${o.today}` : "completed:",
+    ...Object.entries(p.attrs)
+      .filter(([, v]) => v !== "" && v !== null)
+      .map(([k, v]) => attrLine(k, v)),
+    `modified: ${o.today}`,
+    "---",
+  ];
+  const step = p.firstStep.replace(/\s+/g, " ").trim();
+  const body = [
+    `# ${p.name.trim()}`,
+    "",
+    "## Done looks like",
+    p.doneLooksLike.trim() || "",
+    "",
+    "## Tasks",
+    ...(step ? [`- [ ] ${step} #next`] : []),
+    "",
+    ...PROJECT_TASKS_SECTION.split("\n"),
+    "## Log",
+    `### ${o.today}`,
+    "- Project created",
+    "",
+  ];
+  return `${fm.join("\n")}\n${body.join("\n")}`;
+}
+
+// ── A project as a template ───────────────────────────────────────────────────
+
+/**
+ * A project note turned into a project template: its frontmatter replaced by the template's own
+ * (area and goal kept), every step open again, and each dated step's date turned into an offset —
+ * from the deadline when the project has one, else from the day it started. Steps without a date
+ * stay undated. The log is left out: it is this project's history, not the next one's.
+ */
+export function templateFromProject(text: string, p: { area: string; goal: string; due: string | null; started: string | null }): { text: string; steps: number; offsets: number } {
+  const from: "deadline" | "start" = p.due ? "deadline" : "start";
+  const base = p.due ?? p.started;
+  const days = (a: string, b: string) => Math.round((Date.parse(b + "T00:00:00Z") - Date.parse(a + "T00:00:00Z")) / 86400000);
+  // The project's own title goes too: a project made from the template is called something else.
+  const body = text.replace(/^---\n[\s\S]*?\n---\n?/, "").replace(/^\s*#\s[^\n]*\n?/, "");
+  const lines = body.split("\n");
+  // Up to the log, which is history.
+  const log = lines.findIndex((l) => /^##\s+Log\s*$/.test(l));
+  const kept = log >= 0 ? lines.slice(0, log) : lines;
+  let steps = 0;
+  let offsets = 0;
+  const out = kept.map((line) => {
+    const t = parseInlineTask(line);
+    if (!t) return line;
+    steps++;
+    const day = t.scheduled ?? t.due ?? null;
+    let l = writeInlineTask(line, { done: false, scheduled: null, due: null, start: null, next: false }, "");
+    // Unticking leaves a completion date behind in some styles; it means nothing in a template.
+    l = l.replace(/\s*\[completion::[^\]]*\]/gi, "").replace(/\s*✅\uFE0F?\s*\d{4}-\d{2}-\d{2}/g, "").replace(/- \[[^ ]\]/, "- [ ]");
+    if (day && base) {
+      offsets++;
+      const n = days(base, day);
+      l = `${l.replace(/\s+$/, "")} [offset:: ${n >= 0 ? "+" : ""}${n}d]`;
+    }
+    return l;
+  });
+  const fm = [
+    "---",
+    "planner_template: project",
+    `from: ${from}`,
+    `area: ${p.area.trim() ? yamlString(p.area.trim()) : '""'}`,
+    `goal: ${JSON.stringify(p.goal)}`,
+    "---",
+  ];
+  return { text: `${fm.join("\n")}\n${out.join("\n").replace(/\n+$/, "")}\n`, steps, offsets };
+}
+
+// ── The task list in the note ────────────────────────────────────────────────
+
+export const PROJECT_TASKS_BLOCK = "brewin-project-tasks";
+
+/** The Planner's list of the project's task notes, as written into the note under its own heading. */
+export const PROJECT_TASKS_SECTION = "## Task notes\n```" + PROJECT_TASKS_BLOCK + "\n```\n";
+
+/**
+ * The note with the task-notes list in it: before the log (so the log stays last), else at the end.
+ * A note that has the block already is left as it is.
+ */
+export function withTaskList(text: string): string {
+  if (text.includes("```" + PROJECT_TASKS_BLOCK)) return text;
+  const lines = text.split("\n");
+  const log = lines.findIndex((l) => /^##\s+Log\s*$/.test(l));
+  if (log >= 0) {
+    lines.splice(log, 0, ...PROJECT_TASKS_SECTION.split("\n"));
+    return lines.join("\n");
+  }
+  return `${text.replace(/\s*$/, "")}\n\n${PROJECT_TASKS_SECTION}`;
 }

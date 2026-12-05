@@ -52,6 +52,29 @@ export class ProjectTaskSource {
       .map((file) => ({ path: file.path, name: file.basename }));
   }
 
+  /**
+   * A link to a project note for a task's `project:`: `[[Name]]` when no other note shares the name,
+   * else `[[folder/Name|Name]]` — a bare name would land on whichever note is nearest the task (a
+   * task note called the same as the project, in the task's own folder, say).
+   */
+  linkTo(path: string): string {
+    const name = path.split("/").pop()?.replace(/\.md$/, "") ?? path;
+    const shared = this.app.vault.getMarkdownFiles().filter((f) => f.basename === name).length > 1;
+    return shared ? `[[${path.replace(/\.md$/, "")}|${name}]]` : `[[${name}]]`;
+  }
+
+  /**
+   * Where a task's `project:` link leads: a project note when one has that name, even if a nearer
+   * note of the same name would win Obsidian's own resolution.
+   */
+  resolve(linkpath: string, sourcePath: string): string | null {
+    const dest = this.app.metadataCache.getFirstLinkpathDest(linkpath, sourcePath);
+    if (dest && this.isProjectNote(dest)) return dest.path;
+    const name = linkpath.split("/").pop() ?? linkpath;
+    const project = this.listProjectFiles().find((f) => f.basename === name);
+    return project?.path ?? dest?.path ?? null;
+  }
+
   /** The project notes, by name. */
   listProjectFiles(): TFile[] {
     return notesIn(this.app, this.settings.projectsFolder)

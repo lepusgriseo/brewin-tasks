@@ -56,7 +56,7 @@ Its plugin id is `brewin-tasks`; it is called Brewin Planner because it grew pas
   step (and how many more) and its deadline (`due:`) under its name; tap the step to edit it.
   **✓ Done** ticks that step, writes it into the note's log, and asks what's next: tap a step to tag
   it `#next`, or type one and it's added under `## Tasks`, tagged. A project's page changes its status
-  (active, waiting on something, someday, done) and its deadline. The menu marks an active project
+  (active, waiting on something, parked, someday, done) and its deadline. The menu marks an active project
   with no open `#next` step 🚩, the same rule as Life HQ's Stalled list, and lists waiting projects
   with what they wait on. The Review's week has a projects step: each project's `#next` steps,
   ticked as you copy them into the notebook.
@@ -228,12 +228,53 @@ system, and the shared backlog folder.
   day. A repeating task moves this occurrence only. A deadline stays put; the message says when the
   new day is past it.
 
+## Projects: the window, the cap, progress
+
+- **＋ New project** (above the Projects view, in the menu, or the *New project…* command) opens the
+  project window: name, status, area (from those the projects already use, or a new one), goal, the
+  day it started, a deadline, what *done looks like*, a first next action, and a template to start
+  from. It writes the note as the projects folder's notes are written: frontmatter, `## Done looks
+  like`, `## Tasks` with the first step tagged `#next`, and a `## Log`.
+- **✎ Edit** on a project's page opens the same window for an existing project: rename it (the note
+  is renamed and links follow), change its status, area, goal and dates. Each field is changed on
+  its own line of the frontmatter, so a change is a one-line diff.
+- **Your own project attributes:** a budget, a client, a priority. *＋ Add attribute…* in the window,
+  or Settings → Projects. The six kinds tasks have (text, number, date, choice, yes/no, a link to a
+  note), a list of their own, each one property on the project note. Properties the project notes
+  already use are offered first; the project's own fields (`area`, `goal`, `started`…) can't be taken.
+  Values show as chips on the project, in the list, on the board and in the overview.
+- **The cap** (Settings → Projects, 3 by default, 0 for none): making one more project active, from
+  the window, the status menu or *Reopen*, lists the active projects with a **⏸ Park** button each.
+  Parking one makes room; *Keep things as they are* changes nothing. Parked is a status of its own,
+  beside Someday.
+- **📊 Overview**, a layout of the Projects view beside List, Board and Timeline:
+  - tiles for the cap (●●○), things done this week against last week, how many projects are on
+    track, at risk or stalled, and focus time this week;
+  - a card per active or waiting project: its chips, a progress bar (steps and task notes done of
+    all), its outlook, a sparkline of the last 12 weeks, and its next action;
+  - things done per week across all projects, and focus time per project, week by week (from the
+    focus timer's `time_log` on each project's task notes).
+- **The outlook** is the last four weeks' pace, carried forward: *On track* when the rest would be
+  done by the deadline, *At risk* when not, *Past its deadline*, *Nothing done in 4 weeks*, *Too
+  early to tell* (under two weeks old) or, with no deadline, when it would finish.
+- **📈 Progress** on a project's page: the bar, the pace, and a burn-up of what was done by each
+  week, with a level line for all the work, this week, the deadline (🏁) and the forecast (dashed).
+  A step ticked without a date still counts as done, from the project's first week. Steps marked
+  `[-]` (cancelled) leave the count.
+- **🗒 Activity**: the note's `## Log`, newest day first. Status changes, deadline changes, steps
+  finished with ✓ Done and lines of your own (*＋ Add to the log*) are written into it under the day.
+- **✓ Done**: finished projects, folded at the foot of the Projects view, with the day each finished,
+  how long it ran and how much got done; *Reopen* brings one back (past the cap).
+- **Save as a template** (the ⋯ menu on a project's page): its steps become a project template,
+  open again, each dated step's date turned into an offset from the deadline (or the start). The log
+  and the project's title stay behind.
+
 ## Project templates
 
 - A note in the templates folder with `planner_template: project`, whose steps carry an offset:
   `- [ ] Book the van [offset:: -14d]` (`-4w`, `0`, `+3d`…). Offsets count from the deadline, or from
   the day it starts with `from: start`; `area:` and `goal:` pass to the project.
-- *New project from template…* asks for a name and a deadline, then writes the project note (status
+- ＋ New project offers the templates too. *New project from template…* asks for a name and a deadline, then writes the project note (status
   active, started today, the deadline as `due`) with each step dated — `[scheduled:: …]`, the
   template's `#next` steps still tagged — and opens it. Undo takes it away again.
 

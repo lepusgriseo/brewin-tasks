@@ -8,6 +8,7 @@ import { PromptModal } from "./promptModal";
 import type { Status } from "./types";
 import { ATTR_KINDS, TaskAttribute } from "./attributes";
 import { AttributeModal } from "./attributeModal";
+import { PROJECT_FIELDS } from "./projects";
 import type BrewinTasksPlugin from "./main";
 import { cleanFolder, matchFolderCase } from "./paths";
 import { runAsync } from "./runAsync";
@@ -184,10 +185,16 @@ export interface BrewinSettings {
   /** Made from the task window; one frontmatter property each — see `attributes.ts`. */
   attributes: TaskAttribute[];
 
+  // ── 1.73: projects ──────────────────────────────────────────────────────────
+  /** Attributes of the user's own on projects — a budget, a client — one property each on the project note. */
+  projectAttributes: TaskAttribute[];
+  /** Most projects active at once; making one more active asks which to park. 0: no cap. */
+  projectCap: number;
+
   // ── 1.60: a board for every view ────────────────────────────────────────────
   /** List or board, per view (`today`, `week`, `inbox`, `attention`, `all`, `projects`). */
   /** Each view's list or board — and for Projects, a timeline. */
-  layouts: Record<string, "list" | "board" | "timeline">;
+  layouts: Record<string, "list" | "board" | "timeline" | "overview">;
   /** What a view's board columns are (`BoardField`), per view. */
   boardBy: Record<string, string>;
   /** Today's ✅ Completed section is open. */
@@ -309,6 +316,8 @@ export const DEFAULT_SETTINGS: BrewinSettings = {
   timerConfirmLeave: true,
   timerFloating: true,
   attributes: [],
+  projectAttributes: [],
+  projectCap: 3,
   layouts: {},
   boardBy: {},
   todayDoneOpen: false,
@@ -513,6 +522,7 @@ export class BrewinSettingTab extends PluginSettingTab {
     this.displayStatusFlags(defs);
     this.displayTimer(defs);
     this.displayAttributes(defs);
+    this.displayProjects(defs);
 
     defs.push(heading("Birthdays"));
     defs.push(settingRow("People folder", "Each note here is a person; the date in its DOB:: line is their birthday. Add Birthday:: hidden to a note to leave someone out.", (sr) => sr.addText((t) =>
@@ -1124,6 +1134,118 @@ export class BrewinSettingTab extends PluginSettingTab {
             await save();
             this.update();
           })).open()
+        )
+    )));
+  }
+
+  /** Projects: the cap, and attributes of the user's own on project notes. */
+  private displayProjects(defs: Defs): void {
+    const settings = this.plugin.settings;
+    const save = async () => {
+      await this.plugin.saveSettings();
+      this.plugin.refreshViews();
+    };
+    defs.push(heading("Projects"));
+    defs.push(settingRow("Active projects at most", "Making one more project active asks which one to park first. 0: no cap.", (row) => row.addText((t) => {
+      t.inputEl.inputMode = "numeric";
+      t.inputEl.addClass("brewin-flag-icon");
+      t.setValue(String(settings.projectCap)).onChange(async (v) => {
+        const n = Math.round(Number(v));
+        if (Number.isFinite(n) && n >= 0 && n <= 50) {
+          settings.projectCap = n;
+          await save();
+        }
+      });
+    })));
+    defs.push(note("Your own fields on projects: a budget, a client, a priority. Make one with “＋ Add attribute…” in a project's window " +
+        "or here. Each is a property on the project note, edited in the project window and shown as a chip on the project."));
+    const projects = this.plugin.projects.list();
+    settings.projectAttributes.forEach((attr, idx) => {
+      const using = projects.filter((p) => this.plugin.projects.attrsOf(p.path)[attr.key] !== undefined).length;
+      const kind = ATTR_KINDS.find((k) => k.kind === attr.kind)!;
+      defs.push(settingRow(`${attr.icon} ${attr.label}`, `${kind.label} · saved as ${attr.key}: · ${using ? `${using} project${using === 1 ? "" : "s"}` : "no projects yet"}`, (row) => {
+        row.settingEl.addClass("brewin-flag-setting");
+        row.addText((t) => {
+          t.inputEl.addClass("brewin-flag-icon");
+          t.inputEl.setAttr("aria-label", "Icon");
+          t.setValue(attr.icon).onChange(async (v) => {
+            attr.icon = v.trim() || kind.icon;
+            await save();
+          });
+        });
+        row.addText((t) => {
+          t.inputEl.setAttr("aria-label", "Name");
+          t.setValue(attr.label).onChange(async (v) => {
+            attr.label = v.trim() || attr.key;
+            await save();
+          });
+        });
+        if (attr.kind === "number")
+          row.addText((t) => {
+            t.inputEl.addClass("brewin-flag-icon");
+            t.inputEl.setAttr("aria-label", "Unit");
+            t.setPlaceholder("unit").setValue(attr.unit ?? "").onChange(async (v) => {
+              attr.unit = v.trim() || undefined;
+              await save();
+            });
+          });
+        if (attr.kind === "choice")
+          row.addText((t) => {
+            t.inputEl.setAttr("aria-label", "Choices, separated by commas");
+            t.setPlaceholder("choices, comma separated").setValue((attr.options ?? []).join(", ")).onChange(async (v) => {
+              attr.options = [...new Set(v.split(",").map((o) => o.trim()).filter(Boolean))];
+              await save();
+            });
+          });
+        row.addToggle((t) => {
+          t.setTooltip("Show on project cards");
+          t.setValue(attr.onRow).onChange(async (v) => {
+            attr.onRow = v;
+            await save();
+          });
+        });
+        row.addExtraButton((b) =>
+          b.setIcon("arrow-up").setTooltip("Move up").setDisabled(idx === 0).onClick(async () => {
+            const list = settings.projectAttributes;
+            [list[idx - 1], list[idx]] = [list[idx], list[idx - 1]];
+            await save();
+            this.update();
+          })
+        );
+        row.addExtraButton((b) =>
+          b.setIcon("trash").setTooltip("Remove this attribute").onClick(() => {
+            const remove = async () => {
+              settings.projectAttributes = settings.projectAttributes.filter((a) => a.key !== attr.key);
+              await save();
+              this.update();
+            };
+            if (!using) return void remove();
+            new ConfirmModal(this.app, {
+              title: `Remove ${attr.icon} ${attr.label}?`,
+              body: `${using} project${using === 1 ? " has" : "s have"} a value. The values stay in the notes, as the property “${attr.key}”, but the Planner stops showing and offering it. Adding an attribute with the same name later brings them back.`,
+              cta: "Remove",
+              onConfirm: () => void remove(),
+            }).open();
+          })
+        );
+      }));
+    });
+    defs.push(settingRow("", undefined, (sr) => sr.addButton((b) =>
+      b
+        .setButtonText("＋ Add project attribute")
+        .setCta()
+        .onClick(() =>
+          new AttributeModal(
+            this.app,
+            { attributes: settings.projectAttributes, itemsFolder: settings.projectsFolder, routinesFolder: settings.projectsFolder },
+            (attr) => runAsync(async () => {
+              settings.projectAttributes.push(attr);
+              await save();
+              this.update();
+            }),
+            "",
+            { noun: "project", reserved: PROJECT_FIELDS }
+          ).open()
         )
     )));
   }

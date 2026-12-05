@@ -56,6 +56,8 @@ import { readUri, URI_ACTION, UriView } from "./uri";
 import { lineAsTask, LineTask } from "./inlineTask";
 import { parseCapture } from "./nlp";
 import { plainText } from "./projects";
+import { ProjectModal } from "./projectModal";
+import { registerProjectTasksBlock } from "./projectTasksBlock";
 import { notesIn, notesInAll } from "./notesIn";
 import { runAsync } from "./runAsync";
 
@@ -158,6 +160,23 @@ export default class BrewinTasksPlugin extends Plugin {
       id: "brewin-open-dashboard",
       name: "Open dashboard",
       callback: () => this.activateView(),
+    });
+    registerProjectTasksBlock(this);
+    this.addCommand({
+      id: "brewin-add-task-list",
+      name: "Add the task-notes list to this project note",
+      checkCallback: (checking) => {
+        const file = this.app.workspace.getActiveFile();
+        const isProject = !!file && new ProjectTaskSource(this.app, this.settings).isProjectNote(file);
+        if (checking) return isProject;
+        if (file) void this.act(async () => ((await this.projects.addTaskList(file.path)) ? `Task list added to ${file.basename}` : `${file.basename} has its task list already`));
+        return true;
+      },
+    });
+    this.addCommand({
+      id: "brewin-new-project",
+      name: "New project…",
+      callback: () => this.newProject(),
     });
     this.addCommand({
       id: "brewin-new-project-from-template",
@@ -661,6 +680,17 @@ export default class BrewinTasksPlugin extends Plugin {
   }
 
   /** Stop the clock and log the session, saying how much was logged. */
+  /**
+   * One tap from a project: start the clock on a task straight away (another task's clock is paused
+   * and logged first). The floating timer shows it; without one, the focus window opens instead.
+   */
+  async quickFocus(task: Task): Promise<void> {
+    if (this.timer.isRunning(task.path)) return this.openFocus(task.path);
+    await this.timer.start(task);
+    if (!this.settings.timerFloating) this.openFocus(task.path);
+    else new Notice(`⏱ Timing “${task.title}”.`);
+  }
+
   async pauseTimer(): Promise<void> {
     const run = this.timer.running;
     if (!run) return;
@@ -974,6 +1004,14 @@ export default class BrewinTasksPlugin extends Plugin {
       if (t) out.push(t);
     }
     return out.sort((a, b) => a.name.localeCompare(b.name));
+  }
+
+  /** The project window, empty; the dashboard opens on the new project when it's made. */
+  newProject(): void {
+    new ProjectModal(this.app, this, null, (path) => runAsync(async () => {
+      await this.activateView();
+      for (const leaf of this.app.workspace.getLeavesOfType(BREWIN_VIEW_TYPE)) if (leaf.view instanceof DashboardView) leaf.view.showProject(path);
+    })).open();
   }
 
   /** "New project from template…": pick one, name the project, give it a deadline. */
@@ -1431,6 +1469,9 @@ export default class BrewinTasksPlugin extends Plugin {
     });
     this.settings.statusFlags = sanitizeFlags(this.settings.statusFlags);
     this.settings.attributes = sanitizeAttributes(this.settings.attributes);
+    this.settings.projectAttributes = sanitizeAttributes(this.settings.projectAttributes);
+    const cap = Number(this.settings.projectCap);
+    this.settings.projectCap = Number.isFinite(cap) && cap >= 0 ? Math.round(cap) : DEFAULT_SETTINGS.projectCap;
     // 1.60 keeps every view's list-or-board choice in one place; Week's and Projects' came first.
     this.settings.layouts = { ...(this.settings.layouts ?? {}) };
     this.settings.layouts.week ??= this.settings.weekLayout;

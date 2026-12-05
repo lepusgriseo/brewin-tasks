@@ -27,7 +27,10 @@ const project = (p: Partial<ProjectInfo> = {}): ProjectInfo => ({
   status: "active",
   waitingOn: "",
   due: null,
+  started: null,
   completed: null,
+  area: "",
+  goal: "",
   ...p,
 });
 
@@ -50,8 +53,11 @@ test("reads the fields Project HQ uses, empty ones as empty — and ignores an o
     due: "2026-10-04",
     started: "2026-05-11",
     completed: null,
+    area: "",
+    goal: "",
   });
   assert.equal(projectFromFrontmatter("p.md", "P", { status: "paused" }).status, null);
+  assert.equal(projectFromFrontmatter("p.md", "P", { status: "parked" }).status, "parked");
   assert.equal(projectFromFrontmatter("p.md", "P", undefined).status, null);
 });
 
@@ -232,4 +238,89 @@ test("the project reads as written straight after a write", () => {
   assert.equal(p.status, "waiting");
   assert.equal(p.waitingOn, "parts");
   assert.equal(applyPatch(p, {}).waitingOn, "parts");
+});
+
+// ── 1.73: the project window, the cap, the log, templates ────────────────────
+
+import { capRoom, newProjectNote, readLog, statusLogLine, templateFromProject } from "../src/projects.ts";
+
+test("attributes are written, replaced and taken out line by line; core fields keep their places", () => {
+  const note = "---\ntags:\n  - project\nstatus: active\nwaiting_on: \"\"\narea: Personal\ngoal: \"\"\ndue:\nstarted: 2026-11-01\ncompleted:\nbudget: 20\nmodified: 2026-11-01\n---\n# P\n";
+  const out = withProjectFields(note, { area: "Work: client", goal: "[[Move house]]" }, { budget: 250, client: "Acme", review_on: "2026-12-12", by: "[[Robin Hale]]", flag: true });
+  assert.match(out, /^area: "Work: client"$/m);
+  assert.match(out, /^goal: "\[\[Move house\]\]"$/m);
+  assert.match(out, /^budget: 250$/m);
+  assert.match(out, /^client: Acme\nreview_on: 2026-12-12\nby: "\[\[Robin Hale\]\]"\nflag: true\nmodified: 2026-11-01$/m);
+  const cleared = withProjectFields(out, {}, { budget: null, client: "" });
+  assert.doesNotMatch(cleared, /budget:|client:/);
+  assert.match(cleared, /^started: 2026-11-01$/m);
+  // A started date the note lacks goes in beside the deadline.
+  assert.match(withProjectFields("---\nstatus: active\ndue: 2026-12-01\n---\n", { started: "2026-11-02" }), /due: 2026-12-01\nstarted: 2026-11-02/);
+});
+
+test("the cap: room while fewer than the cap are active, the project itself not counted; 0 is no cap", () => {
+  const ps = [project({ path: "a" }), project({ path: "b" }), project({ path: "c" }), project({ path: "d", status: "parked" })];
+  assert.equal(capRoom(ps, 3, "d").room, false);
+  assert.deepEqual(capRoom(ps, 3, "d").active.map((p) => p.path), ["a", "b", "c"]);
+  assert.equal(capRoom(ps, 3, "a").room, true);
+  assert.equal(capRoom(ps, 4, "d").room, true);
+  assert.equal(capRoom(ps, 0, "d").room, true);
+});
+
+test("a status change reads as a log line", () => {
+  assert.equal(statusLogLine("active", "waiting", " the landlord "), "Status: Active → Waiting (on the landlord)");
+  assert.equal(statusLogLine(null, "parked"), "Status: No status → Parked");
+});
+
+test("the log reads newest day first, each day in its own order; checkboxes under it aren't entries", () => {
+  const text = "# P\n## Tasks\n- [ ] a\n## Log\n- an old undated line\n### 2026-11-02\n- Started\n- Booked\n\n### 2026-11-20\n- Done: a\n- [x] not an entry\n## After\n- nope\n";
+  assert.deepEqual(readLog(text), [
+    { date: "2026-11-20", text: "Done: a" },
+    { date: "2026-11-02", text: "Started" },
+    { date: "2026-11-02", text: "Booked" },
+    { date: "", text: "an old undated line" },
+  ]);
+  assert.deepEqual(readLog("# no log"), []);
+});
+
+test("a new project's note: the vault's frontmatter, then Done looks like, Tasks with the #next step, and a log", () => {
+  const text = newProjectNote(
+    { name: "Garden shed", status: "active", waitingOn: "ignored", area: "Home", goal: "[[Settle in]]", due: "2027-03-01", started: "2026-12-05", doneLooksLike: "Shed up, tools in.", firstStep: "Measure  the plot", attrs: { budget: 900, client: "" } },
+    { today: "2026-12-05", hub: "03_Projects" }
+  );
+  assert.match(text, /^---\nup: "\[\[03_Projects\]\]"\ntags:\n  - project\nstatus: active\nwaiting_on: ""\narea: Home\ngoal: "\[\[Settle in\]\]"\ndue: 2027-03-01\nstarted: 2026-12-05\ncompleted:\nbudget: 900\nmodified: 2026-12-05\n---\n# Garden shed\n/);
+  assert.match(text, /## Done looks like\nShed up, tools in\.\n/);
+  assert.match(text, /## Tasks\n- \[ \] Measure the plot #next\n\n## Task notes\n```brewin-project-tasks\n```\n\n## Log/);
+  assert.match(text, /## Log\n### 2026-12-05\n- Project created\n$/);
+  assert.doesNotMatch(text, /client:/);
+});
+
+test("a project becomes a template: steps reopened, dates turned into offsets from the deadline, the log left out", () => {
+  const note = "---\nstatus: done\narea: Home\n---\n# Move\n## Tasks\n- [x] Book the van [scheduled:: 2026-11-15] [completion:: 2026-11-14]\n- [ ] Pack books #next 📅 2026-11-28\n- [ ] Label boxes\n## Log\n### 2026-11-14\n- Done: Book the van\n";
+  const t = templateFromProject(note, { area: "Home", goal: "", due: "2026-12-01", started: "2026-11-01" });
+  assert.equal(t.steps, 3);
+  assert.equal(t.offsets, 2);
+  assert.match(t.text, /^---\nplanner_template: project\nfrom: deadline\narea: Home\ngoal: ""\n---\n/);
+  assert.match(t.text, /- \[ \] Book the van \[offset:: -16d\]/);
+  assert.match(t.text, /- \[ \] Pack books \[offset:: -3d\]/);
+  assert.match(t.text, /- \[ \] Label boxes\n/);
+  assert.doesNotMatch(t.text, /#next|completion|Log|2026-11|# Move/);
+  // No deadline: counted from the start.
+  assert.match(templateFromProject(note, { area: "", goal: "", due: null, started: "2026-11-01" }).text, /from: start[\s\S]*Book the van \[offset:: \+14d\]/);
+});
+
+test("a markdown link in a step reads as its label", () => {
+  assert.equal(plainText("Read the [Research Log](obsidian://open?vault=Atlas&file=Log) first"), "Read the Research Log first");
+  assert.equal(plainText("See [docs](https://example.com \"title\") and [[Note|this]]"), "See docs and this");
+  assert.equal(plainText("![img](a.png) stays"), "![img](a.png) stays");
+});
+
+import { withTaskList } from "../src/projects.ts";
+
+test("the task-notes list goes in before the log, once; a note without a log gets it at the end", () => {
+  const note = "# P\n## Tasks\n- [ ] a\n\n## Log\n### 2026-12-01\n- x\n";
+  const once = withTaskList(note);
+  assert.match(once, /- \[ \] a\n\n## Task notes\n```brewin-project-tasks\n```\n\n## Log/);
+  assert.equal(withTaskList(once), once);
+  assert.match(withTaskList("# P\nSome text.\n\n"), /Some text\.\n\n## Task notes\n```brewin-project-tasks\n```\n$/);
 });
