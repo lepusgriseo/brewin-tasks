@@ -170,7 +170,7 @@ export class ReminderService {
     // backlog too, unless that's been turned off.
     const digestAt = minutesOfDay(this.plugin.settings.reminderDigestTime);
     const s = this.plugin.settings;
-    const birthdays = s.birthdayReminders ? birthdayDigestBits(this.plugin.birthdays.getPeople(), today, s.birthdayRemindDays) : [];
+    const birthdays = s.birthdayReminders && s.features?.birthdays !== false ? birthdayDigestBits(this.plugin.birthdays.getPeople(), today, s.birthdayRemindDays) : [];
     if (digestAt == null && birthdays.length) {
       // No morning digest to fold them into, so birthdays get a notification of their own.
       out.push({

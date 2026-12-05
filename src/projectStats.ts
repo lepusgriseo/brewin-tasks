@@ -105,7 +105,9 @@ export function burnUp(w: ProjectWork, o: { started: string | null; due: string 
   const total = progressOf(w).total;
   const fallback = shiftISO(o.today, -7 * 11) ?? o.today;
   const first = [o.started, dated[0]].filter((d): d is string => !!d && d <= o.today).sort()[0] ?? fallback;
-  const end = o.due && o.due > o.today ? o.due : o.today;
+  // At least four weeks across, so a project begun this week isn't a chart of one point.
+  const soonest = shiftISO(first, 21) ?? o.today;
+  const end = [o.due && o.due > o.today ? o.due : o.today, soonest].sort()[1];
   const weeks = weeksBetween(first, end);
   const thisWeek = weekOf(o.today);
   let i = 0;

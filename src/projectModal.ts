@@ -186,6 +186,7 @@ export class ProjectModal extends Modal {
 
   /** Goal: one of the goal notes, written as a link. */
   private goalRow(parent: HTMLElement): void {
+    if (this.plugin.settings.features?.goals === false) return;
     const o = this.plugin.goals();
     const goals = [...o.open, ...o.other].map((g) => g.goal).sort((a, b) => a.name.localeCompare(b.name));
     if (!goals.length && !this.goal) return;

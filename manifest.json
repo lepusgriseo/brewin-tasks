@@ -1,7 +1,7 @@
 {
   "id": "brewin-tasks",
   "name": "Brewin Planner",
-  "version": "1.73.0",
+  "version": "1.74.0",
   "minAppVersion": "1.13.0",
   "description": "Plan your day from your phone: tasks with scheduling, repeats and a Someday list, events, a day, 3-day, week and month calendar, subscribed calendars, a focus timer and a morning digest.",
   "author": "lepusalbus",

@@ -197,7 +197,7 @@ export class CalendarView extends ItemView {
     const items = await this.plugin.calendarItems(from, to, {
       tasks: settings.showTasksOnCalendar,
       events: settings.showEventsOnCalendar,
-      projectTasks: settings.showProjectTasksOnCalendar,
+      projectTasks: settings.showProjectTasksOnCalendar && settings.features?.projects !== false,
       shown: catShown,
     });
     // A multi-day task ("Run 10k" Fri→Sun) gets ONE spanning bar, same as an all-day event —
@@ -245,7 +245,7 @@ export class CalendarView extends ItemView {
           : this.view === "3day"
             ? [0, 1, 2].map((n) => formatISO(addDays(parseISO(this.anchor)!, n)))
             : [this.anchor];
-      if (settings.showPlanPanel) {
+      if (settings.showPlanPanel && settings.features?.planDay !== false) {
         // Time blocking: the "To plan" panel beside the hour grid — drag its rows onto the clock.
         const row = root.createDiv({ cls: "brewin-week-row brewin-timeblock-row" });
         this.renderTimeGrid(row, byDay, spans, days);
@@ -749,7 +749,7 @@ export class CalendarView extends ItemView {
     };
     layer("Tasks", "●", s.showTasksOnCalendar, () => (s.showTasksOnCalendar = !s.showTasksOnCalendar));
     layer("Events", "▮", s.showEventsOnCalendar, () => (s.showEventsOnCalendar = !s.showEventsOnCalendar));
-    layer("Projects", "◆", s.showProjectTasksOnCalendar, () => (s.showProjectTasksOnCalendar = !s.showProjectTasksOnCalendar));
+    if (s.features?.projects !== false) layer("Projects", "◆", s.showProjectTasksOnCalendar, () => (s.showProjectTasksOnCalendar = !s.showProjectTasksOnCalendar));
 
     bar.createDiv({ cls: "brewin-legend-sep" });
 

@@ -136,6 +136,13 @@ Planner's calendar does that.
 
 ## Views, commands, settings
 
+**Settings come as pages.** *General*: Folders, Tasks (contexts, statuses, attributes), Calendar,
+Dashboard and menu, Habits and Fitness. *Features*, each saying On or Off: Projects, Goals, Birthdays,
+Focus timer, Reminders, Training, Planning the day, Tasks in your notes, and Other calendars. A
+feature's page opens with its switch; switched off, the feature goes from everywhere (its view in the
+menu, its buttons, its calendar layer and its commands) and its page shows only the switch. Nothing in
+your notes changes, and switching it back on brings it all back.
+
 Three views — dashboard, calendar and time report — on the `checkmark`, `calendar` and `plus-circle`
 ribbon icons. The dashboard's menu folds to a rail of icons with « at its foot (or the *Toggle the
 dashboard menu* command, which opens the drawer on a phone). **✎ Edit menu** turns on ↑ ↓ and show/hide
@@ -247,6 +254,14 @@ system, and the shared backlog folder.
   the window, the status menu or *Reopen*, lists the active projects with a **⏸ Park** button each.
   Parking one makes room; *Keep things as they are* changes nothing. Parked is a status of its own,
   beside Someday.
+- **The Projects board** is a board of projects, not of their tasks (those are on each project's
+  page). A card per project: its chips, progress pills, outlook, deadline and next action (or what
+  it's waiting on). Tap a card to open the project; hold and drag it to another column to change it.
+  *Columns:* Status (Active with the cap, Waiting, Parked, then Someday and Done folded), Area, or
+  any of your project attributes. Dropping on Active goes through the cap, on Waiting asks what it
+  waits on, on Done asks first; every drop can be undone. By area or attribute, Someday projects are
+  left out until *＋ Someday* brings them in.
+- **The Projects list** shows the open work of active projects, five things each until *Show all*.
 - **📊 Overview**, a layout of the Projects view beside List, Board and Timeline:
   - tiles for the cap (●●○), things done this week against last week, how many projects are on
     track, at risk or stalled, and focus time this week;

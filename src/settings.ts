@@ -1,5 +1,5 @@
-import { App, Notice, PluginSettingTab, TextComponent, TFolder, SettingDefinitionItem } from "obsidian";
-import { Defs, grouped, heading, note, settingRow } from "./settingDefs";
+import { App, Notice, PluginSettingTab, TextComponent, TFolder, SettingDefinitionItem, SettingDefinition, SettingDefinitionPage } from "obsidian";
+import { Defs, grouped, heading, note, settingRow, Heading, group } from "./settingDefs";
 import type { CalView } from "./calendar";
 import type { SavedFilter } from "./dashMenu";
 import { BUILTIN_STATUSES, FLAG_SUGGESTIONS, flagText, moveFlag, StatusFlag, uniqueFlagId } from "./statusFlags";
@@ -46,6 +46,15 @@ export const NEW_CALENDAR_NAME = "New calendar";
 export interface Category {
   name: string;
   color: string; // hex
+}
+
+/** Features with a switch of their own in settings. Reminders and the Fitness plan keep their older switches. */
+export type FeatureKey = "projects" | "goals" | "birthdays" | "focus" | "planDay" | "noteTasks";
+export const FEATURE_KEYS: FeatureKey[] = ["projects", "goals", "birthdays", "focus", "planDay", "noteTasks"];
+
+/** Is this feature switched on? (Missing from older settings: on.) */
+export function featureOn(s: { features?: Partial<Record<FeatureKey, boolean>> }, key: FeatureKey): boolean {
+  return s.features?.[key] !== false;
 }
 
 export interface BrewinSettings {
@@ -185,11 +194,17 @@ export interface BrewinSettings {
   /** Made from the task window; one frontmatter property each — see `attributes.ts`. */
   attributes: TaskAttribute[];
 
+  // ── 1.74: features that can be switched off ────────────────────────────────
+  /** Each feature on or off; off hides it everywhere (views, buttons, calendar layers, commands). */
+  features: Record<FeatureKey, boolean>;
+
   // ── 1.73: projects ──────────────────────────────────────────────────────────
   /** Attributes of the user's own on projects — a budget, a client — one property each on the project note. */
   projectAttributes: TaskAttribute[];
   /** Most projects active at once; making one more active asks which to park. 0: no cap. */
   projectCap: number;
+  /** A project opened from the dashboard opens in a tab of its own (one per project), which can be pinned. */
+  projectsInOwnTab: boolean;
 
   // ── 1.60: a board for every view ────────────────────────────────────────────
   /** List or board, per view (`today`, `week`, `inbox`, `attention`, `all`, `projects`). */
@@ -318,6 +333,8 @@ export const DEFAULT_SETTINGS: BrewinSettings = {
   attributes: [],
   projectAttributes: [],
   projectCap: 3,
+  projectsInOwnTab: true,
+  features: { projects: true, goals: true, birthdays: true, focus: true, planDay: true, noteTasks: true },
   layouts: {},
   boardBy: {},
   todayDoneOpen: false,
@@ -390,7 +407,137 @@ export class BrewinSettingTab extends PluginSettingTab {
     return matchFolderCase(clean, foldersMatching(this.app, clean));
   }
 
+  /**
+   * The settings window: general pages (folders, tasks, calendar, dashboard, the link to Habits and
+   * Fitness), then a page per feature that says On or Off. A feature's page starts with its switch;
+   * while it is off, that switch is all the page shows. Every row is built as it always was (allRows)
+   * and filed onto its page by the heading it sits under, or by its own name where it sat under the
+   * wrong one.
+   */
   getSettingDefinitions(): SettingDefinitionItem[] {
+    const s = this.plugin.settings;
+    const rows = this.allRows();
+
+    type PageKey = "folders" | "tasks" | "calendar" | "dashboard" | "link" | "projects" | "goals" | "birthdays" | "focus" | "reminders" | "training" | "planDay" | "noteTasks" | "calendars";
+    const BY_HEADING: Record<string, PageKey> = {
+      "Dashboard menu": "dashboard",
+      Statuses: "tasks",
+      Attributes: "tasks",
+      "Event categories": "calendar",
+      "Focus timer": "focus",
+      Projects: "projects",
+      Birthdays: "birthdays",
+      "Training (Brewin Fitness)": "training",
+      "Planning the day": "planDay",
+      "Other calendars": "calendars",
+      "Tasks in your notes": "noteTasks",
+      Housekeeping: "tasks",
+      Reminders: "reminders",
+      "Cross-plugin backlog": "link",
+    };
+    const BY_NAME: Record<string, PageKey> = {
+      "One-off tasks folder": "folders", "Recurring tasks folder": "folders", "Done folder": "folders", "Events folder": "folders",
+      "Events archive folder": "folders", "Trips folder": "folders", "Templates folder": "folders",
+      "Projects folder": "projects", "Goals folder": "goals",
+      Contexts: "tasks", "Show completed": "tasks",
+      "Show project tasks": "projects", "Show project tasks on calendar": "projects",
+      "Dashboard in the right sidebar (desktop)": "dashboard",
+      Vibrate: "reminders", "Desktop system notification": "reminders", "Test a reminder": "reminders",
+      "Hold to drag": "calendar", "Trackable hours per day": "calendar", "Default task block length": "calendar",
+      "Default calendar view": "calendar", "First day of week": "calendar",
+      "Auto-schedule window start": "planDay", "Auto-schedule window end": "planDay",
+    };
+    /** Headings kept as sections inside a page that gathers more than one. */
+    const SUBHEADINGS = new Set(["Statuses", "Attributes", "Event categories"]);
+
+    const pages = new Map<PageKey, Defs>();
+    let heading = "";
+    for (const d of rows) {
+      if (d instanceof Heading) {
+        heading = d.text;
+        if (SUBHEADINGS.has(heading)) {
+          const key = BY_HEADING[heading];
+          if (key) (pages.get(key) ?? pages.set(key, []).get(key)!).push(d);
+        }
+        continue;
+      }
+      const key: PageKey = BY_NAME[d.name] ?? BY_HEADING[heading] ?? (heading ? "tasks" : "calendar");
+      (pages.get(key) ?? pages.set(key, []).get(key)!).push(d);
+    }
+
+    const save = async () => {
+      await this.plugin.saveSettings();
+      this.plugin.refreshViews();
+    };
+    /** A feature's switch, at the top of its page; it hides the rest of the page while off. */
+    const SWITCH: Record<FeatureKey, string> = {
+      projects: "Use projects",
+      goals: "Use goals",
+      birthdays: "Use birthdays",
+      focus: "Use the focus timer",
+      planDay: "Use day planning",
+      noteTasks: "Read tasks in your notes",
+    };
+    const featureSwitch = (key: FeatureKey, label: string, desc: string): SettingDefinition =>
+      settingRow(label, desc, (row) => row.addToggle((t) =>
+        t.setValue(featureOn(s, key)).onChange(async (v) => {
+          s.features = { ...s.features, [key]: v };
+          await save();
+          this.update();
+        })
+      ));
+    const onlyWhen = (items: Defs, on: () => boolean): Defs =>
+      items.map((d) => (d instanceof Heading ? d : { ...d, visible: on }));
+    const page = (name: string, desc: string, items: Defs, displayValue?: () => string): SettingDefinitionPage => ({
+      type: "page",
+      name,
+      desc,
+      ...(displayValue ? { displayValue } : {}),
+      items: grouped(items),
+    });
+    const onOff = (on: () => boolean) => () => (on() ? "On" : "Off");
+    const take = (key: PageKey) => pages.get(key) ?? [];
+    /** A feature page: its switch, then everything else only while it is on. */
+    const feature = (key: FeatureKey, page_: PageKey, title: string, desc: string, switchDesc: string) => {
+      const on = () => featureOn(s, key);
+      return page(title, desc, [featureSwitch(key, SWITCH[key], switchDesc), ...onlyWhen(take(page_), on)], onOff(on));
+    };
+    /** A feature whose switch is an older row of its own: that row first, the rest only while on. */
+    const legacy = (page_: PageKey, switchName: string, on: () => boolean, title: string, desc: string) => {
+      const items = take(page_);
+      const sw = items.filter((d) => !(d instanceof Heading) && d.name === switchName);
+      const rest = items.filter((d) => d instanceof Heading || d.name !== switchName);
+      return page(title, desc, [...sw, ...onlyWhen(rest, on)], onOff(on));
+    };
+    const count = (n: () => number, one: string, many: string) => () => (n() ? `${n()} ${n() === 1 ? one : many}` : "None");
+
+    const general: SettingDefinitionPage[] = [
+      page("📁 Folders", "Where tasks, events, trips and templates live.", take("folders")),
+      page("☑️ Tasks", "Contexts, finished tasks, statuses and your own attributes.", take("tasks")),
+      page("📅 Calendar", "What the calendar shows, its panels, dragging and event categories.", take("calendar")),
+      page("☰ Dashboard and menu", "The menu, and where the dashboard opens.", take("dashboard")),
+      page("🔗 Habits and Fitness", "The shared backlog with Brewin Habits and Brewin Fitness.", take("link")),
+    ];
+    const features: SettingDefinitionPage[] = [
+      feature("projects", "projects", "⚡ Projects", "Project notes, the Projects view, the cap and project attributes.", "The Projects view, project tasks on the dashboard and calendar, the task list in project notes, and the project commands."),
+      feature("goals", "goals", "🎯 Goals", "Goal notes, and the projects that serve them.", "The Goals view, and a project's goal."),
+      feature("birthdays", "birthdays", "🎂 Birthdays", "Birthdays from your people notes.", "The Birthdays view, 🎂 on the calendar and birthdays in the morning digest."),
+      feature("focus", "focus", "⏱️ Focus timer", "Timing a task, Pomodoro, and sessions on the calendar.", "⏱ and ▶ Focus buttons, the floating timer and the focus commands."),
+      legacy("reminders", "Enable reminders", () => s.remindersEnabled, "🔔 Reminders", "Reminders before tasks and events, and the morning summary."),
+      legacy("training", "Show the Fitness plan", () => s.trainingOnCalendar, "🏋️ Training", "Brewin Fitness's plan on the calendar."),
+      feature("planDay", "planDay", "🗓️ Planning the day", "Plan my day, Shut down the day, and the “To plan” panel.", "Plan my day and Shut down the day, and the “To plan” panel beside the calendar."),
+      feature("noteTasks", "noteTasks", "📝 Tasks in your notes", "Checkboxes in other notes, read as tasks.", "Dated checkboxes and #task lines in your notes show with your tasks."),
+      page("📡 Other calendars", "Calendars from elsewhere, shown read-only.", take("calendars"), count(() => s.icsCalendars.length, "calendar", "calendars")),
+    ];
+    const out: SettingDefinitionItem[] = [group("General", general), group("Features", features)];
+    // Anything filed nowhere is still shown, rather than lost.
+    const leftover = [...pages.entries()].filter(([k]) => !["folders", "tasks", "calendar", "dashboard", "link", "projects", "goals", "birthdays", "focus", "reminders", "training", "planDay", "noteTasks", "calendars"].includes(k));
+    for (const [, items] of leftover) out.push(...grouped(items));
+    return out;
+  }
+
+  /** Every settings row, in the order they were written, under the headings they were written with. */
+  private allRows(): Defs {
     const defs: Defs = [];
 
     const folder = (name: string, desc: string, key: FolderKey) =>
@@ -797,7 +944,7 @@ export class BrewinSettingTab extends PluginSettingTab {
 
     // ── Event categories (name + colour, add / remove) ──
     defs.push(heading("Event categories"));
-    defs.push(note("Colours events on the calendar. Add as many as you like — they appear in the event window's Category dropdown."));
+    defs.push(note("Colours events on the calendar. Add as many as you like — they appear in the event window's Category dropdown. ↑ and ↓ set their order there and in the calendar's legend."));
 
     this.plugin.settings.categories.forEach((cat, idx) => {
       defs.push(settingRow("", undefined, (s) => {
@@ -819,6 +966,20 @@ export class BrewinSettingTab extends PluginSettingTab {
       // Named for a screen reader: a setting's row has no name of its own here.
       s.controlEl.querySelector('input[type="text"]')?.setAttr("aria-label", "Category name");
       s.controlEl.querySelector('input[type="color"]')?.setAttr("aria-label", `Colour for ${cat.name || "this category"}`);
+      // The order here is the order of the calendar's legend and the event window's Category list.
+      const move = (by: -1 | 1) => async () => {
+        const list = this.plugin.settings.categories;
+        const to = idx + by;
+        if (to < 0 || to >= list.length) return;
+        [list[idx], list[to]] = [list[to], list[idx]];
+        await this.plugin.saveSettings();
+        this.plugin.refreshViews();
+        this.update();
+      };
+      s.addExtraButton((b) => b.setIcon("arrow-up").setTooltip(`Move ${cat.name || "this category"} up`).setDisabled(idx === 0).onClick(move(-1)));
+      s.addExtraButton((b) =>
+        b.setIcon("arrow-down").setTooltip(`Move ${cat.name || "this category"} down`).setDisabled(idx === this.plugin.settings.categories.length - 1).onClick(move(1))
+      );
       s.addExtraButton((b) =>
         b
           .setIcon("trash")
@@ -843,7 +1004,7 @@ export class BrewinSettingTab extends PluginSettingTab {
           this.update();
         })
     )));
-    return grouped(defs);
+    return defs;
   }
 
   // ── Statuses: the four built in, and the user's own flags ──────────────────────────────
@@ -1157,6 +1318,12 @@ export class BrewinSettingTab extends PluginSettingTab {
         }
       });
     })));
+    defs.push(settingRow("Open a project in its own tab", "A tab for each project, which you can pin, split beside the calendar or move into a window. Off: projects open inside the dashboard.", (row) => row.addToggle((t) =>
+      t.setValue(settings.projectsInOwnTab).onChange(async (v) => {
+        settings.projectsInOwnTab = v;
+        await save();
+      })
+    )));
     defs.push(note("Your own fields on projects: a budget, a client, a priority. Make one with “＋ Add attribute…” in a project's window " +
         "or here. Each is a property on the project note, edited in the project window and shown as a chip on the project."));
     const projects = this.plugin.projects.list();

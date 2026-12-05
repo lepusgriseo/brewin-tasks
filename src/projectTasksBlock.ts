@@ -59,6 +59,10 @@ class ProjectTasksBlock extends MarkdownRenderChild {
     const el = this.containerEl;
     el.empty();
     el.addClass("brewin-ptb");
+    if (this.plugin.settings.features?.projects === false) {
+      el.createDiv({ cls: "brewin-ptb-empty", text: "Projects are switched off in Brewin Planner's settings." });
+      return;
+    }
     const mine = this.plugin.store.getTasks().filter((t) => t.projectPath === this.path);
     const day = (t: Task) => t.scheduled ?? t.due ?? "9999";
     const open = mine.filter((t) => t.status !== "done").sort((a, b) => day(a).localeCompare(day(b)) || a.title.localeCompare(b.title));
@@ -120,7 +124,7 @@ class ProjectTasksBlock extends MarkdownRenderChild {
     }
     if (meta.length) main.createSpan({ cls: "brewin-ptb-meta", text: meta.join(" · ") });
     // Not on the calendar yet: one tap starts the focus timer on it.
-    if (!isDone && !t.scheduled) {
+    if (!isDone && !t.scheduled && this.plugin.settings.features?.focus !== false) {
       const timing = this.plugin.timer.isRunning(t.path);
       const b = row.createEl("button", { cls: "brewin-quick-focus" + (timing ? " is-timing" : ""), text: timing ? "⏸ Stop" : "▶ Focus" });
       b.setAttr("aria-label", timing ? `Stop the clock on “${t.title}” and log the time` : `Start the focus timer on “${t.title}”`);

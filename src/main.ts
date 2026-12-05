@@ -1,11 +1,11 @@
 import { App, FuzzySuggestModal, MarkdownFileInfo, MarkdownView, Menu, normalizePath, Notice, Platform, Plugin, TAbstractFile, TFile, WorkspaceLeaf } from "obsidian";
-import { BrewinSettings, BrewinSettingTab, DEFAULT_SETTINGS, FOLDER_KEYS, IcsCalendar, NEW_CALENDAR_NAME, PROJECTS_CATEGORY } from "./settings";
+import { BrewinSettings, BrewinSettingTab, DEFAULT_SETTINGS, FOLDER_KEYS, IcsCalendar, NEW_CALENDAR_NAME, PROJECTS_CATEGORY, FEATURE_KEYS, FeatureKey, featureOn } from "./settings";
 import { IcsService } from "./icsService";
 import { ExternalEventModal } from "./externalEventModal";
 import { cleanFolder } from "./paths";
 import { collectTags, fieldsOf, TaskStore } from "./taskStore";
 import { CaptureModal } from "./captureModal";
-import { BREWIN_VIEW_TYPE, DashboardView } from "./dashboardView";
+import { BREWIN_VIEW_TYPE, DashboardView, PROJECT_VIEW_TYPE, ProjectView } from "./dashboardView";
 import { pickDate } from "./datePicker";
 import { parentLinkpath, sanitizeFilename, taskFromFrontmatter } from "./task";
 import { EventStore } from "./eventStore";
@@ -144,6 +144,7 @@ export default class BrewinTasksPlugin extends Plugin {
     this.reminders.start();
 
     this.registerView(BREWIN_VIEW_TYPE, (leaf: WorkspaceLeaf) => new DashboardView(leaf, this));
+    this.registerView(PROJECT_VIEW_TYPE, (leaf: WorkspaceLeaf) => new ProjectView(leaf, this));
     this.registerView(CALENDAR_VIEW_TYPE, (leaf: WorkspaceLeaf) => new CalendarView(leaf, this));
     this.registerView(TIME_VIEW_TYPE, (leaf: WorkspaceLeaf) => new TimeView(leaf, this));
 
@@ -168,7 +169,7 @@ export default class BrewinTasksPlugin extends Plugin {
       checkCallback: (checking) => {
         const file = this.app.workspace.getActiveFile();
         const isProject = !!file && new ProjectTaskSource(this.app, this.settings).isProjectNote(file);
-        if (checking) return isProject;
+        if (checking) return isProject && featureOn(this.settings, "projects");
         if (file) void this.act(async () => ((await this.projects.addTaskList(file.path)) ? `Task list added to ${file.basename}` : `${file.basename} has its task list already`));
         return true;
       },
@@ -176,12 +177,12 @@ export default class BrewinTasksPlugin extends Plugin {
     this.addCommand({
       id: "brewin-new-project",
       name: "New project…",
-      callback: () => this.newProject(),
+      checkCallback: (c) => this.featureCommand(c, "projects", () => this.newProject()),
     });
     this.addCommand({
       id: "brewin-new-project-from-template",
       name: "New project from template…",
-      callback: () => void this.newProjectFromTemplate(),
+      checkCallback: (c) => this.featureCommand(c, "projects", () => void this.newProjectFromTemplate()),
     });
     // obsidian://brewin-planner?… — capture and open from outside Obsidian (uri.ts).
     this.registerObsidianProtocolHandler(URI_ACTION, (params) => void this.openLink(params));
@@ -288,11 +289,11 @@ export default class BrewinTasksPlugin extends Plugin {
       callback: () => this.reminders.testFire(),
     });
     this.addCommand({ id: "brewin-open-calendar", name: "Open calendar", callback: () => this.activateCalendar() });
-    this.addCommand({ id: "brewin-focus-timer", name: "Focus timer…", callback: () => this.pickFocus() });
+    this.addCommand({ id: "brewin-focus-timer", name: "Focus timer…", checkCallback: (c) => this.featureCommand(c, "focus", () => this.pickFocus()) });
     this.addCommand({ id: "brewin-create-base", name: "Create a Base of your tasks", callback: () => void this.createTasksBase() });
     this.addCommand({ id: "brewin-undo", name: "Undo the last Planner change", callback: () => void this.undo() });
-    this.addCommand({ id: "brewin-plan-day", name: "Plan my day", callback: () => this.planDay() });
-    this.addCommand({ id: "brewin-shut-down", name: "Shut down the day", callback: () => this.shutDown() });
+    this.addCommand({ id: "brewin-plan-day", name: "Plan my day", checkCallback: (c) => this.featureCommand(c, "planDay", () => this.planDay()) });
+    this.addCommand({ id: "brewin-shut-down", name: "Shut down the day", checkCallback: (c) => this.featureCommand(c, "planDay", () => this.shutDown()) });
     this.addCommand({
       id: "brewin-property-types",
       name: "Set task property types for Bases",
@@ -302,7 +303,7 @@ export default class BrewinTasksPlugin extends Plugin {
       id: "brewin-pause-timer",
       name: "Pause the focus timer",
       checkCallback: (checking) => {
-        if (!this.timer.running) return false;
+        if (!this.timer.running || !featureOn(this.settings, "focus")) return false;
         if (!checking) void this.pauseTimer();
         return true;
       },
@@ -405,7 +406,7 @@ export default class BrewinTasksPlugin extends Plugin {
     this.registerEvent(this.app.workspace.on("file-menu", (menu: Menu, file: TAbstractFile) => {
       if (!(file instanceof TFile) || !this.isTaskFile(file.path) || !this.store.getByPath(file.path)) return;
       menu.addItem((i) => i.setTitle("Open task window").setIcon("list-checks").setSection("open").onClick(() => this.editPath(file.path)));
-      menu.addItem((i) => i.setTitle("Focus timer").setIcon("timer").setSection("open").onClick(() => this.openFocus(file.path)));
+      if (featureOn(this.settings, "focus")) menu.addItem((i) => i.setTitle("Focus timer").setIcon("timer").setSection("open").onClick(() => this.openFocus(file.path)));
     }));
     // A clock started or stopped on another device arrives as a change to a task note.
     this.registerEvent(this.app.metadataCache.on("changed", (f) => {
@@ -618,6 +619,7 @@ export default class BrewinTasksPlugin extends Plugin {
 
   /** Checkbox tasks from the rest of the vault — see noteTasks.ts. */
   noteTasks(): Promise<ProjectTask[]> {
+    if (!featureOn(this.settings, "noteTasks")) return Promise.resolve([]);
     return new NoteTaskSource(this.app, this.settings, (folder) => notesIn(this.app, folder)).list();
   }
 
@@ -780,7 +782,7 @@ export default class BrewinTasksPlugin extends Plugin {
 
   /** Birthdays from the people notes, as all-day calendar items. Tapping one opens the person's note. */
   birthdayItems(fromISO: string, toISO: string): CalendarItem[] {
-    if (!this.settings.birthdaysOnCalendar) return [];
+    if (!this.settings.birthdaysOnCalendar || !featureOn(this.settings, "birthdays")) return [];
     return birthdaysBetween(this.birthdays.getPeople(), fromISO, toISO).map((b) => ({
       kind: "birthday",
       path: b.person.path,
@@ -1004,6 +1006,24 @@ export default class BrewinTasksPlugin extends Plugin {
       if (t) out.push(t);
     }
     return out.sort((a, b) => a.name.localeCompare(b.name));
+  }
+
+  /** A project in a tab of its own: the one already open for it, else a new tab. */
+  async openProjectTab(path: string): Promise<void> {
+    const { workspace } = this.app;
+    let leaf = workspace.getLeavesOfType(PROJECT_VIEW_TYPE).find((l) => (l.view as ProjectView).getState().path === path) ?? null;
+    if (!leaf) {
+      leaf = workspace.getLeaf("tab");
+      await leaf.setViewState({ type: PROJECT_VIEW_TYPE, state: { path }, active: true });
+    }
+    await workspace.revealLeaf(leaf);
+  }
+
+  /** A command that belongs to a feature: offered only while the feature is on. */
+  private featureCommand(checking: boolean, key: FeatureKey, run: () => void): boolean {
+    if (!featureOn(this.settings, key)) return false;
+    if (!checking) run();
+    return true;
   }
 
   /** The project window, empty; the dashboard opens on the new project when it's made. */
@@ -1418,7 +1438,7 @@ export default class BrewinTasksPlugin extends Plugin {
   }
 
   refreshViews(): void {
-    for (const leaf of this.app.workspace.getLeavesOfType(BREWIN_VIEW_TYPE)) {
+    for (const leaf of [...this.app.workspace.getLeavesOfType(BREWIN_VIEW_TYPE), ...this.app.workspace.getLeavesOfType(PROJECT_VIEW_TYPE)]) {
       if (leaf.view instanceof DashboardView) void leaf.view.render();
     }
     for (const leaf of this.app.workspace.getLeavesOfType(CALENDAR_VIEW_TYPE)) {
@@ -1470,6 +1490,8 @@ export default class BrewinTasksPlugin extends Plugin {
     this.settings.statusFlags = sanitizeFlags(this.settings.statusFlags);
     this.settings.attributes = sanitizeAttributes(this.settings.attributes);
     this.settings.projectAttributes = sanitizeAttributes(this.settings.projectAttributes);
+    const feats = (this.settings.features ?? {}) as Partial<Record<FeatureKey, unknown>>;
+    this.settings.features = Object.fromEntries(FEATURE_KEYS.map((k) => [k, feats[k] !== false])) as Record<FeatureKey, boolean>;
     const cap = Number(this.settings.projectCap);
     this.settings.projectCap = Number.isFinite(cap) && cap >= 0 ? Math.round(cap) : DEFAULT_SETTINGS.projectCap;
     // 1.60 keeps every view's list-or-board choice in one place; Week's and Projects' came first.

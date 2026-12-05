@@ -23,7 +23,7 @@ export class FloatingTimer {
    */
   update(): void {
     const run = this.plugin.timer.running;
-    const show = !!run && this.plugin.settings.timerFloating && !FocusModal.current;
+    const show = !!run && this.plugin.settings.timerFloating && this.plugin.settings.features?.focus !== false && !FocusModal.current;
     if (!show) return this.remove();
     if (!this.el) this.build();
     const title = this.plugin.store.getByPath(run.path)?.title ?? run.path.split("/").pop()!.replace(/\.md$/, "");

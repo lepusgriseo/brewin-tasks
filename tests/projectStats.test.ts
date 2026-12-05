@@ -61,3 +61,9 @@ test("how long a finished project ran", () => {
   assert.equal(durationDays("2026-11-01", "2026-11-30"), 30);
   assert.equal(durationDays(null, "2026-11-30"), null);
 });
+
+test("burn-up: a project begun this week still spans four weeks", () => {
+  const b = burnUp({ steps: { open: 3, done: ["2026-12-04"] }, tasks: [] }, { started: "2026-12-01", due: null, today: "2026-12-05" });
+  assert.deepEqual(b.weeks.map((x) => x.week), ["2026-11-30", "2026-12-07", "2026-12-14", "2026-12-21"]);
+  assert.equal(b.now, 0);
+});

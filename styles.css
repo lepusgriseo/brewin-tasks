@@ -2128,3 +2128,65 @@ button.brewin-quick-focus {
 button.brewin-quick-focus.is-timing { color: var(--text-on-accent); background-color: var(--interactive-accent); }
 .brewin-ptb-row .brewin-quick-focus { margin-left: auto; align-self: center; }
 body.is-phone button.brewin-quick-focus { min-height: 44px; }
+
+/* Progress as one pill per step or task, filled for the done ones; many wrap onto a second row. */
+.brewin-proj-pills { display: flex; flex-wrap: wrap; gap: 3px; flex: 1 1 140px; min-width: 80px; }
+.brewin-proj-pill { flex: 1 0 6px; max-width: 28px; height: 8px; border-radius: 999px; background: var(--text-faint); opacity: 0.35; }
+/* Empty pills in the faint text colour, not a border colour: a hovered card's background is a border colour too. */
+/* Many pills wrap: same-size ones, so a short last row doesn't stretch. */
+.brewin-proj-pills.is-many .brewin-proj-pill { flex: 0 0 7px; }
+.brewin-proj-pill.is-done { background: var(--interactive-accent); opacity: 1; }
+
+/* A project in its own tab: the dashboard's main column alone, laid out as it is beside the menu. */
+.workspace-leaf-content .view-content.brewin-dashboard.is-standalone {
+  display: flex;
+  padding: 0;
+  overflow: hidden;
+  position: relative;
+}
+.brewin-dashboard.is-standalone .brewin-dash-main {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow-y: auto;
+  padding: 0 14px 32px;
+}
+.brewin-dashboard.is-standalone > .brewin-empty { padding: 24px 16px; }
+.brewin-dashboard.is-standalone .brewin-fab {
+  position: absolute;
+  right: 16px;
+  bottom: calc(var(--brewin-planner-navbar-room, 0px) + 16px);
+  margin: 0;
+}
+body.is-phone .brewin-dashboard.is-standalone .brewin-dash-main { padding: 0 10px calc(var(--brewin-planner-navbar-room) + 88px); }
+
+/* ── 1.74: the board of projects ──────────────────────────────────────────────────────────── */
+.brewin-pboard .brewin-pboard-col { flex: 0 0 236px; }
+.brewin-pboard .brewin-pboard-col.is-folded { flex: 0 0 150px; }
+.brewin-pboard-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.brewin-pboard .brewin-pboard-fold { font-weight: 400; padding: 0 8px; }
+.brewin-pboard-folded, .brewin-pboard-empty { color: var(--text-faint); font-size: var(--font-ui-smaller); text-align: center; padding: 10px 4px; }
+.brewin-pboard-bar { display: flex; gap: 6px; margin: 0 0 8px; }
+.brewin-pboard-card {
+  padding: 8px 10px;
+  margin: 0 0 6px;
+  border-radius: 8px;
+  background: var(--background-primary);
+  border: 1px solid var(--background-modifier-border);
+  border-left: 3px solid var(--interactive-accent);
+  cursor: pointer;
+  min-width: 0;
+}
+.brewin-pboard-card:hover { background: var(--background-modifier-hover); }
+.brewin-pboard-card.is-waiting { border-left-color: var(--color-yellow); }
+.brewin-pboard-card.is-parked, .brewin-pboard-card.is-someday, .brewin-pboard-card.is-none { border-left-color: var(--background-modifier-border); }
+.brewin-pboard-card.is-done { border-left-color: var(--color-green); opacity: 0.8; }
+.brewin-pboard-card-head { display: flex; align-items: baseline; gap: 6px; flex-wrap: wrap; margin-bottom: 2px; }
+.brewin-pboard-name { font-weight: 600; overflow-wrap: anywhere; }
+.brewin-pboard-card .brewin-proj-progress { margin: 2px 0 4px; }
+.brewin-pboard-card .brewin-proj-outlook { white-space: normal; }
+.brewin-pboard-due { font-size: var(--font-ui-smaller); color: var(--text-muted); }
+.brewin-pboard-due.is-overdue { color: var(--text-error); }
+.brewin-pboard-next { font-size: var(--font-ui-smaller); color: var(--text-muted); overflow-wrap: anywhere; margin-top: 2px; }
+.brewin-proj-more-steps { margin: 2px 0 10px 28px; }
+body.is-phone .brewin-pboard-card { min-height: 44px; }
+body.is-phone .brewin-pboard .brewin-pboard-fold, body.is-phone .brewin-proj-more-steps { min-height: 44px; }

@@ -5,6 +5,7 @@ import { Priority, Status, Task, TaskSlot } from "./types";
 import { BUILTIN_STATUSES, flagRefusal, flagText, StatusFlag } from "./statusFlags";
 import { AttrValue, linkName, parseAttrInput, readAttr, TaskAttribute } from "./attributes";
 import { AttributeModal } from "./attributeModal";
+import { featureOn } from "./settings";
 import { TripSuggestModal } from "./tripSuggestModal";
 import { TaskStore } from "./taskStore";
 import { BrewinSettings } from "./settings";
@@ -909,7 +910,7 @@ export class CaptureModal extends Modal {
     }
     // An existing task's focus window, on top of this one: closing it comes back here.
     const existing = this.existing;
-    if (existing && CaptureModal.openFocus) {
+    if (existing && CaptureModal.openFocus && featureOn(this.settings, "focus")) {
       const focus = btns.createEl("button", { text: "⏱ Focus timer", cls: "brewin-capture-focus" });
       focus.addEventListener("click", () => CaptureModal.openFocus?.(existing.path));
     }
