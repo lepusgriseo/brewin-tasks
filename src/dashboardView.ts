@@ -1,3 +1,4 @@
+import type { HabitLinkRow } from "./main";
 import { App, ItemView, Menu, Modal, Notice, Platform, Scope, setIcon, TFile, WorkspaceLeaf, ViewStateResult } from "obsidian";
 import { groupSomeday, nextWeekStart, relativeDay } from "./status";
 import { classify, groupByContext, groupByDate } from "./buckets";
@@ -247,6 +248,8 @@ export class DashboardView extends ItemView {
   private projects: MenuProject[] = [];
   /** What each view has left to do, for the menu and the ☰ dot. */
   private counts: Record<DashView, number | null> = viewCounts([], todayISO());
+  /** Project steps for Today, read with each full render (only while Today is shown). */
+  private stepList: ProjectTask[] = [];
   /** Bumped by every render, so an earlier one that finishes late can't draw over a newer one. */
   private renderSeq = 0;
 
@@ -256,11 +259,14 @@ export class DashboardView extends ItemView {
     // so a redraw that has been overtaken stops before it touches the page.
     const wantsNotes = !this.project && (["today", "week", "attention", "all"] as DashView[]).includes(this.view);
     const wantsDetails = this.view === "projects" || !!this.project;
-    const [projects, notes, checklists, details] = await Promise.all([
+    // Today also lists the project steps planned or due by today (a step given a date in its window).
+    const wantsSteps = !this.project && this.view === "today" && this.plugin.settings.showProjectTasks && featureOn(this.plugin.settings, "projects");
+    const [projects, notes, checklists, details, steps] = await Promise.all([
       this.loadProjects(),
       wantsNotes ? this.plugin.noteTasks() : Promise.resolve([]),
       this.loadChecklists(),
       wantsDetails ? this.loadDetails() : Promise.resolve(this.details),
+      wantsSteps ? new ProjectTaskSource(this.app, this.plugin.settings).getProjectTasks() : Promise.resolve([]),
     ]);
     if (seq !== this.renderSeq) return;
     // A view or a project page whose feature was switched off falls back to Today.
@@ -269,6 +275,7 @@ export class DashboardView extends ItemView {
     this.projects = projects;
     this.details = details;
     this.noteTaskList = notes;
+    this.stepList = steps;
     this.checklists = checklists;
     // The project shown on its own was finished, archived or renamed: fall back to the view under it.
     if (this.project && !projects.some((p) => p.path === this.project)) this.project = null;
@@ -2435,6 +2442,7 @@ export class DashboardView extends ItemView {
     // Checkbox tasks in other notes planned or due by today — a to-do in a day note, a dated line elsewhere.
     const noteDue = notes.filter((pt) => (pt.scheduled !== null && pt.scheduled <= today) || (pt.due !== null && pt.due <= today));
     if (noteDue.length) this.noteSection(root, "🗒 In your notes", noteDue, today);
+    this.renderStepsToday(root, today);
 
     if (!a.overdue.length && !a.timed.length && !a.anytime.length && !a.carried.length && !top.length && !noteDue.length) {
       root.createDiv({
@@ -2615,6 +2623,45 @@ export class DashboardView extends ItemView {
   }
 
   /** Checkbox tasks from other notes, earliest first, each saying which note it is in. */
+  /**
+   * Steps in project notes with a date: those planned or due today, by project; the overdue ones under
+   * them, folded, so a project's old deadlines don't bury today's steps.
+   */
+  private renderStepsToday(root: HTMLElement, today: string): void {
+    const dates = (pt: ProjectTask) => [pt.scheduled, pt.due].filter((d): d is string => !!d);
+    const dated = this.stepList.filter((pt) => dates(pt).some((d) => d <= today));
+    const isToday = (pt: ProjectTask) => dates(pt).includes(today);
+    const now = dated.filter(isToday);
+    const late = dated.filter((pt) => !isToday(pt));
+    if (!now.length && !late.length) return;
+    const src = new ProjectTaskSource(this.app, this.plugin.settings);
+    const byProject = (parent: HTMLElement, list: ProjectTask[]) => {
+      const groups = new Map<string, ProjectTask[]>();
+      for (const pt of list) groups.set(pt.projectName, [...(groups.get(pt.projectName) ?? []), pt]);
+      for (const [name, items] of [...groups].sort((a, b) => a[0].localeCompare(b[0]))) {
+        parent.createDiv({ cls: "brewin-date-label", text: name });
+        items.forEach((pt) => this.projectRow(parent, src, pt, today, false));
+      }
+    };
+    this.sectionHeader(root, "⚡ From your projects", now.length);
+    if (now.length) byProject(root.createDiv(), now);
+    else root.createDiv({ cls: "brewin-empty", text: "No project steps planned for today." });
+    if (late.length) {
+      const head = this.sectionHeader(root, "Overdue in projects", late.length);
+      head.addClass("brewin-subsection");
+      const chevron = head.createSpan({ cls: "brewin-fold-chevron", text: this.lateStepsOpen ? "▾" : "▸", attr: { "aria-hidden": "true" } });
+      head.prepend(chevron);
+      const body = root.createDiv();
+      byProject(body, late);
+      this.foldHeading(head, body, this.lateStepsOpen, (open) => {
+        this.lateStepsOpen = open;
+        chevron.setText(open ? "▾" : "▸");
+      });
+    }
+  }
+  /** Whether Today's "Overdue in projects" group is unfolded (kept across redraws). */
+  private lateStepsOpen = false;
+
   private noteSection(root: HTMLElement, title: string, list: ProjectTask[], today: string): void {
     this.sectionHeader(root, title, list.length);
     const src = new ProjectTaskSource(this.app, this.plugin.settings);
@@ -3281,7 +3328,19 @@ export class DashboardView extends ItemView {
     if (!o.open.length && !o.other.length) {
       root.createDiv({ cls: "brewin-empty", text: `No goal notes in ${this.plugin.settings.goalsFolder} — notes tagged #goal, with a target_date. Projects join one with goal: [[…]].` });
     }
-    for (const g of o.open) this.goalCard(root, g, today);
+    const habits = this.plugin.habitLinks();
+    for (const g of o.open) this.goalCard(root, g, today, false, habits);
+    // Brewin Habits: habits grouped by the Self pillar they name (`pillar:`).
+    const pillars = new Map<string, typeof habits>();
+    for (const h of habits) if (h.pillar) pillars.set(h.pillar, [...(pillars.get(h.pillar) ?? []), h]);
+    if (pillars.size) {
+      this.sectionHeader(root, "🧭 Pillars", pillars.size);
+      for (const [pillar, list] of [...pillars].sort((a, b) => a[0].localeCompare(b[0]))) {
+        const card = root.createDiv({ cls: "brewin-goal" });
+        card.createDiv({ cls: "brewin-goal-head" }).createSpan({ cls: "brewin-goal-name", text: pillar });
+        for (const h of list) this.goalHabitRow(card, h);
+      }
+    }
     if (o.unlinked.length) {
       this.sectionHeader(root, "⚡ Projects serving no goal", o.unlinked.length);
       const body = root.createDiv({ cls: "brewin-goal-unlinked" });
@@ -3294,7 +3353,7 @@ export class DashboardView extends ItemView {
     }
   }
 
-  private goalCard(parent: HTMLElement, g: GoalProgress, today: string, quiet = false): void {
+  private goalCard(parent: HTMLElement, g: GoalProgress, today: string, quiet = false, habits: HabitLinkRow[] = []): void {
     const card = parent.createDiv({ cls: "brewin-goal" + (quiet ? " is-quiet" : "") });
     const head = card.createDiv({ cls: "brewin-goal-head" });
     const name = pressable(head.createSpan({ cls: "brewin-goal-name brewin-task-link", text: `🎯 ${g.goal.name}` }), { label: `${g.goal.name} — open the goal's note` });
@@ -3311,8 +3370,20 @@ export class DashboardView extends ItemView {
       bar.createDiv({ cls: "brewin-goal-fill" }).style.width = `${pct}%`;
     }
     if (quiet) return;
-    if (!g.projects.length) card.createDiv({ cls: "brewin-goal-empty", text: "No project serves it yet — give one goal: [[…]] in its properties." });
+    const mine = habits.filter((h) => h.goalPath === g.goal.path);
+    if (!g.projects.length && !mine.length) card.createDiv({ cls: "brewin-goal-empty", text: "No project or habit serves it yet — give one goal: [[…]] in its properties." });
     for (const p of g.projects) this.goalProjectRow(card, p, today);
+    for (const h of mine) this.goalHabitRow(card, h);
+  }
+
+  /** A habit under its goal or pillar: how the last 7 days went, and its streak. */
+  private goalHabitRow(parent: HTMLElement, h: HabitLinkRow): void {
+    const row = parent.createDiv({ cls: "brewin-goal-project brewin-goal-habit" });
+    const name = pressable(row.createSpan({ cls: "brewin-task-link", text: `${h.vice ? "🚭" : "🔥"} ${h.title}` }), { label: `${h.title} — open the habit's note` });
+    name.addEventListener("click", () => this.openNote(h.path));
+    const meta = row.createDiv({ cls: "brewin-task-meta" });
+    meta.createSpan({ text: h.due ? `${h.hit}/${h.due} ${h.vice ? "clean" : "done"} this week` : "not due this week" });
+    if (h.streak) meta.createSpan({ text: h.vice ? `🌱 ${h.streak} clean` : `🔥 ${h.streak}` });
   }
 
   /** A project under its goal: status, how much is done, its deadline and its next action. */

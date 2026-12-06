@@ -2215,3 +2215,53 @@ button.brewin-routine-step.is-done { text-decoration: line-through; color: var(-
 button.brewin-routine-step.is-next { border-color: var(--interactive-accent); }
 body.is-phone button.brewin-routine-next.mod-cta { min-height: 48px; }
 body.is-phone button.brewin-routine-step { min-height: 44px; }
+
+/* ── Time report · Focus: where the time went (donut + ranked bars, stacked columns) ──
+   Five series colours checked for colour-blind separation and contrast: dark on black, light on
+   parchment (the light yellow is under 3:1, so every part is also named with its figure). */
+.theme-dark .brewin-time {
+  --brewin-series-1: #338ced;
+  --brewin-series-2: #e76624;
+  --brewin-series-3: #00a888;
+  --brewin-series-4: #d28e05;
+  --brewin-series-5: #e24d8b;
+  --brewin-series-other: #5a5a5a;
+}
+.theme-light .brewin-time {
+  --brewin-series-1: #1f6fd0;
+  --brewin-series-2: #d0561c;
+  --brewin-series-3: #00876c;
+  --brewin-series-4: #b07a00;
+  --brewin-series-5: #c8487e;
+  --brewin-series-other: #9a9080;
+}
+.brewin-focus-by { margin: 4px 0 12px; }
+.brewin-focus-split { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 20px; margin-bottom: 6px; }
+svg.brewin-focus-donut { width: 160px; height: 160px; flex: 0 0 auto; overflow: visible; }
+.brewin-focus-slice { stroke: var(--background-primary); stroke-width: 0; cursor: pointer; transition: opacity 120ms ease; }
+.brewin-focus-split.is-hot .brewin-focus-slice:not(.is-hot) { opacity: 0.3; }
+.brewin-focus-donut-num { font-size: 15px; font-weight: 700; fill: var(--text-normal); font-variant-numeric: tabular-nums; }
+.brewin-focus-donut-cap { font-size: 9px; fill: var(--text-muted); }
+.brewin-focus-list { flex: 1 1 220px; min-width: 0; }
+.brewin-focus-row { padding: 4px 6px; margin: 0 -6px; border-radius: var(--radius-s); cursor: pointer; transition: opacity 120ms ease; }
+.brewin-focus-row:focus-visible { outline: 2px solid var(--interactive-accent); outline-offset: -2px; }
+.brewin-focus-split.is-hot .brewin-focus-row:not(.is-hot) { opacity: 0.45; }
+.brewin-focus-row .brewin-tb-cat { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.brewin-focus-row.is-other .brewin-tb-cat { color: var(--text-muted); }
+.brewin-focus-cols { height: 90px; }
+.brewin-focus-cols .brewin-trend-col { max-width: 48px; }
+.brewin-focus-cols.is-dense { gap: 2px; }
+.brewin-focus-stack { width: 100%; display: flex; flex-direction: column-reverse; gap: 1px; border-radius: 3px 3px 0 0; overflow: hidden; }
+.brewin-focus-stack.empty { background: var(--background-modifier-border); }
+.brewin-focus-seg { flex: 1 1 0; min-height: 1px; }
+.brewin-focus-cols.is-dense .brewin-trend-col { overflow: visible; }
+.brewin-focus-cols .brewin-trend-label { min-height: 1.3em; }
+.brewin-focus-cols.is-dense .brewin-trend-label { overflow: visible; align-self: flex-start; }
+@media (max-width: 480px) {
+  .brewin-focus-split { justify-content: center; }
+  .brewin-focus-row { padding: 8px 6px; }
+}
+
+/* Today · a project's overdue steps, folded under today's */
+.brewin-section-header.brewin-subsection { margin-top: 6px; }
+.brewin-section-header.brewin-subsection .brewin-section-title { color: var(--text-muted); font-size: var(--font-ui-smaller); }

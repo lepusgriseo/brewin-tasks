@@ -166,6 +166,13 @@ export class ReminderService {
       });
     }
 
+    // Brewin Habits' reminder times: a habit due today and not done yet, at the time set on it.
+    for (const r of this.plugin.habitReminderApi()?.reminders(today) ?? []) {
+      const at = minutesOfDay(r.at);
+      if (at == null) continue;
+      out.push({ key: r.key, title: r.title, subtitle: `${r.at} · ${r.subtitle}`, path: r.path, atMinutes: at, leadOverride: 0, atStartOverride: true, suppressed: false });
+    }
+
     // Morning digest of what's waiting, as its own pseudo-source. Folds in the sibling plugins'
     // backlog too, unless that's been turned off.
     const digestAt = minutesOfDay(this.plugin.settings.reminderDigestTime);
@@ -223,6 +230,9 @@ export class ReminderService {
 
   private fire(due: DueReminder, snoozed = false): void {
     const s = this.plugin.settings;
+    // A habit may have been done since the list was built (or the snooze set): then say nothing.
+    const habits = due.source.key.startsWith("habit|") ? this.plugin.habitReminderApi() : null;
+    if (habits && !habits.reminders(todayISO()).some((r) => r.key === due.source.key)) return;
     const lead = relativeLabel(due.kind, due.source, s.reminderLeadMinutes);
 
     const frag = createFragment();
@@ -255,6 +265,12 @@ export class ReminderService {
       actions.createEl("button", { text: "🌙 Shut down", cls: "mod-cta" }).addEventListener("click", () => {
         notice.hide();
         this.plugin.shutDown();
+      });
+    }
+    if (habits) {
+      actions.createEl("button", { text: "✓ Done", cls: "mod-cta" }).addEventListener("click", () => {
+        notice.hide();
+        void habits.checkIn(due.source.path);
       });
     }
     actions.createEl("button", { text: `Snooze ${SNOOZE_MINUTES}m` }).addEventListener("click", () => {

@@ -83,6 +83,25 @@ interface FitnessSibling {
   startScheduledRoutine?: (routine: string, date: string) => Promise<void>;
 }
 
+/** A habit as the Goals view shows it (Brewin Habits' `api.links`). */
+export interface HabitLinkRow {
+  path: string;
+  title: string;
+  vice: boolean;
+  goalPath: string | null;
+  pillar: string | null;
+  hit: number;
+  due: number;
+  streak: number;
+}
+
+/** What the Planner uses of Brewin Habits' reminders: a habit due today, not done, with a time. */
+export interface HabitReminderApi {
+  version: number;
+  reminders(iso?: string): { key: string; title: string; subtitle: string; path: string; at: string }[];
+  checkIn(path: string): Promise<void>;
+}
+
 export default class BrewinTasksPlugin extends Plugin {
   settings!: BrewinSettings;
   store!: TaskStore;
@@ -116,6 +135,23 @@ export default class BrewinTasksPlugin extends Plugin {
     range: (fromISO: string, toISO: string): Promise<RangeBrief> => this.rangeBrief(fromISO, toISO),
     /** Goals, their projects and progress — see goals.ts. */
     goals: (): GoalsOverview => this.goals(),
+    /** Project notes, name order: Brewin Ikigai offers them as things an entry serves. */
+    projects: (): { path: string; name: string; status: string | null; area: string; goal: string }[] =>
+      this.projects.list().map((p) => ({ path: p.path, name: p.name, status: p.status, area: p.area, goal: p.goal })).sort((a, b) => a.name.localeCompare(b.name)),
+    /** Brewin Habits asks this before firing a habit reminder itself: true while the Planner's reminders are on. */
+    takesHabitReminders: (): boolean => this.settings.remindersEnabled === true,
+    /**
+     * A plain task made for another plugin (Brewin Inventory's warranty and return reminders): a
+     * title, the day it shows up, an optional deadline and a line of body text. Returns the note's path.
+     */
+    addTask: async (t: { title: string; scheduled: string | null; due?: string | null; body?: string }): Promise<string> => {
+      const iso = (v: string | null | undefined) => (v && /^\d{4}-\d{2}-\d{2}$/.test(v) ? v : null);
+      const title = String(t.title ?? "").trim();
+      if (!title) throw new Error("A task needs a title.");
+      const file = await this.store.createTask({ title, scheduled: iso(t.scheduled), due: iso(t.due), priority: "normal", contexts: [], body: t.body });
+      this.refreshViews();
+      return file.path;
+    },
   };
 
   async onload(): Promise<void> {
@@ -1453,6 +1489,25 @@ export default class BrewinTasksPlugin extends Plugin {
     const setting = (this.app as unknown as { setting?: { open(): void; openTabById(id: string): void } }).setting;
     setting?.open();
     setting?.openTabById(this.manifest.id);
+  }
+
+  /** Habits serving a goal or a Self pillar, from Brewin Habits 1.10.0 and later; [] without it. */
+  habitLinks(): HabitLinkRow[] {
+    const p = (this.app as unknown as { plugins?: { plugins?: Record<string, { api?: { version?: number; links?: (iso?: string) => HabitLinkRow[] } }> } }).plugins?.plugins?.["brewin-habits"];
+    const api = p?.api;
+    if (api?.version !== 1 || typeof api.links !== "function") return [];
+    try {
+      return api.links(todayISO());
+    } catch {
+      return [];
+    }
+  }
+
+  /** Brewin Habits' reminder API (1.10.0 and later), or null without it. */
+  habitReminderApi(): HabitReminderApi | null {
+    const p = (this.app as unknown as { plugins?: { plugins?: Record<string, { api?: Partial<HabitReminderApi> & { version?: number } }> } }).plugins?.plugins?.["brewin-habits"];
+    const api = p?.api;
+    return api?.version === 1 && typeof api.reminders === "function" && typeof api.checkIn === "function" ? (api as HabitReminderApi) : null;
   }
 
   /** Brewin Habits' routine API (1.9.0 and later), or null without it. */

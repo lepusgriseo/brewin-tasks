@@ -3,8 +3,10 @@ import { restoreFocus, saveFocus } from "./a11y";
 import { nowMinutes, todayISO } from "./dates";
 import { categoryColor } from "./settings";
 import { renderColumns, renderTimeBars, renderValueBars, renderWeekTrend } from "./timeBars";
-import { completionInsight, estimateInsight, focusInsight, weekStartOf } from "./insights";
+import { completionInsight, estimateInsight, focusInsight } from "./insights";
 import { minutesText } from "./timeTrack";
+import { FocusBy, focusSplit, focusTotals, NONE, OTHER, stackedFocus } from "./focusSplit";
+import { renderFocusSplit, renderStackedColumns } from "./focusChart";
 import { formatDuration, grandTotalMinutes, periodRange, timeBudget, totalsByCategory, weeklyTotals } from "./timeTracking";
 import type BrewinTasksPlugin from "./main";
 
@@ -25,6 +27,8 @@ const WEEKDAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 export class TimeView extends ItemView {
   private period: Period = "week";
   private tab: Tab = "time";
+  /** The Focus tab splits its time by project or by context. */
+  private focusBy: FocusBy = "project";
 
   constructor(leaf: WorkspaceLeaf, private plugin: BrewinTasksPlugin) {
     super(leaf);
@@ -179,14 +183,41 @@ export class TimeView extends ItemView {
     hero(minutesText(f.total) || "0m", `of focus time this ${this.period}`);
     root.createDiv({ cls: "brewin-time-range", text: f.streak ? `🔥 ${f.streak} day${f.streak === 1 ? "" : "s"} in a row · longest this ${this.period}: ${f.longest}` : `Longest run this ${this.period}: ${f.longest} day${f.longest === 1 ? "" : "s"}` });
     if (!f.total) return;
-    sub(this.period === "year" ? "By week" : "By day");
-    if (this.period === "year") {
-      const weeks = new Map<string, number>();
-      for (const d of f.byDay) weeks.set(weekStartOf(d.date), (weeks.get(weekStartOf(d.date)) ?? 0) + d.minutes);
-      renderColumns(root, [...weeks].map(([w, m]) => ({ label: w.slice(5), value: m, aria: `Week of ${w}: ${minutesText(m) || "none"}` })));
-    } else {
-      renderColumns(root, f.byDay.map((d) => ({ label: this.period === "week" ? WEEKDAYS[(new Date(`${d.date}T00:00:00Z`).getUTCDay() + 6) % 7] : d.date.slice(8), value: d.minutes, aria: `${d.date}: ${minutesText(d.minutes) || "none"}` })));
+
+    // ── Where it went: by project or by context ──
+    const seg = root.createDiv({ cls: "brewin-cal-seg brewin-focus-by" });
+    for (const [by, text] of [["project", "By project"], ["context", "By context"]] as [FocusBy, string][]) {
+      const b = seg.createEl("button", { text, cls: this.focusBy === by ? "active" : "", attr: { "aria-pressed": String(this.focusBy === by), "data-focus": `focus-by:${by}` } });
+      b.addEventListener("click", () => {
+        this.focusBy = by;
+        this.render();
+      });
     }
+    const by = this.focusBy;
+    const label = (key: string, other?: number) =>
+      key === OTHER ? `Other (${other ?? 0})` : key === NONE ? (by === "project" ? "No project" : "No context") : by === "project" ? key.split("/").pop()!.replace(/\.md$/, "") : `@${key}`;
+    const split = focusSplit(focusTotals(tasks, by, from, to), focusTotals(tasks, by, null, null));
+    renderFocusSplit(root, split, label);
+
+    // ── When: by day (by week over a year), stacked by the same parts ──
+    const bucket = this.period === "year" ? "week" : "day";
+    sub(bucket === "week" ? "By week" : "By day");
+    const keys = split.parts.map((p) => p.key).filter((k) => k !== OTHER);
+    // A week belongs to the month its Sunday is in, so the week of 29 Dec is January's first.
+    const sunday = (w: string) => new Date(Date.parse(`${w}T00:00:00Z`) + 6 * 86400000).toISOString().slice(0, 10);
+    const dayName = (d: string) => WEEKDAYS[(new Date(`${d}T00:00:00Z`).getUTCDay() + 6) % 7];
+    renderStackedColumns(
+      root,
+      stackedFocus(tasks, by, from, to, bucket, keys),
+      split,
+      // A year's 52 weeks are labelled at each month's first week, a month's days once a week.
+      (b, i, all) =>
+        bucket === "week"
+          ? i === 0 || sunday(all[i - 1]).slice(5, 7) !== sunday(b).slice(5, 7) ? new Date(`${sunday(b)}T00:00:00Z`).toLocaleString("en-GB", { month: "short", timeZone: "UTC" }) : ""
+          : this.period === "week" ? dayName(b) : all.length <= 14 || i % 7 === 0 ? String(Number(b.slice(8))) : "",
+      (b) => (bucket === "week" ? `Week of ${b}` : `${dayName(b)} ${b}`),
+      label
+    );
     sub("Most time");
     renderValueBars(root, f.top.map((t) => ({ label: t.title, value: t.minutes, text: minutesText(t.minutes) })));
   }
