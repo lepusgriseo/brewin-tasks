@@ -325,7 +325,9 @@ left and how far its projects have got.
 - The Goals view lists each goal being worked on, with a progress bar over its projects and each
   project's status, progress, deadline and next action. Then come active projects that serve no
   goal, then goals parked or finished.
-- With Brewin Habits 1.10 or later, habits that serve a goal are listed with it too.
+- With Brewin Habits 1.10 or later, habits that serve a goal are listed with it too, and a
+  **🧭 Pillars** section lists the habits that serve each of your pillars (the parts of life a habit
+  can be set to serve in Brewin Habits).
 
 </details>
 
