@@ -2,6 +2,7 @@
 
 import { coerceISO, shiftISO } from "./dates";
 import { parseRemindStart } from "./reminders";
+import { parseStarted, parseTimeLog } from "./timeTrack";
 import { EventItem } from "./types";
 
 function asBool(v: unknown, dflt = false): boolean {
@@ -74,6 +75,8 @@ export function eventFromFrontmatter(
     trip: fm.trip ? String(fm.trip).trim() || null : null,
     tripPath: null, // resolved by the store (needs the metadata cache)
     location: fm.location ? String(fm.location).trim() || null : null,
+    timeLog: parseTimeLog(fm.time_log),
+    timerStarted: parseStarted(fm.timer_started),
   };
 }
 

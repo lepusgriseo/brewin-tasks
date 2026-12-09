@@ -3,7 +3,8 @@ import { addDays, addMinutesHM, dayDelta, durationMinutes, formatHM, formatISO, 
 import { blockRange, CalView, stepAnchor, timeBox, viewTitle, visibleRange } from "./calendar";
 import { slotProgress } from "./slots";
 import { completionRefusal } from "./status";
-import { dayPlan, TOP_LIMIT } from "./planDay";
+import { featureOn } from "./settings";
+import { dayPlan, projectToPlan, TOP_LIMIT } from "./planDay";
 import { ProjectTaskSource } from "./projectTasks";
 import { attachLongPressDrag, attachLongPressTap, hapticTick } from "./dragHandle";
 import { isSubmitKey, pressable, restoreFocus, saveFocus } from "./a11y";
@@ -39,6 +40,7 @@ const KIND_WORD: Record<CalendarItem["kind"], string> = {
   birthday: "Birthday",
   note: "Task in a note",
   external: "From another calendar",
+  session: "Focus session",
 };
 
 /** "Event: 09:00–10:00 Dentist" — what a chip, block or bar is, as a screen reader says it. */
@@ -73,6 +75,8 @@ type TaskPanelSection = Omit<MonthPanelSection, "kind"> & {
 export class CalendarView extends ItemView {
   private view: CalView;
   private anchor: string = todayISO();
+  /** The project a project tab asked to plan: its section in "To plan" is shown even when it isn't active. */
+  private planProject: string | null = null;
   /**
    * Until when a click is the tail of a drop rather than a tap (epoch ms). A time, not a flag: a mouse
    * drop is followed by a click, but a finger that moved sends none — and a flag left set then ate
@@ -198,6 +202,7 @@ export class CalendarView extends ItemView {
       tasks: settings.showTasksOnCalendar,
       events: settings.showEventsOnCalendar,
       projectTasks: settings.showProjectTasksOnCalendar && settings.features?.projects !== false,
+      sessions: settings.timerToCalendar,
       shown: catShown,
     });
     // A multi-day task ("Run 10k" Fri→Sun) gets ONE spanning bar, same as an all-day event —
@@ -325,6 +330,17 @@ export class CalendarView extends ItemView {
     this.view = "day";
     this.anchor = iso;
     void this.render();
+  }
+
+  /** A project tab's 🗓 Time-block: today's hour grid with "To plan" open on that project's undated tasks. */
+  async planFor(projectPath: string): Promise<void> {
+    this.planProject = projectPath;
+    this.sectionOpen.set(`plan-project:${projectPath}`, true);
+    if (!this.plugin.settings.planPanelOpen) {
+      this.plugin.settings.planPanelOpen = true;
+      await this.plugin.saveSettings();
+    }
+    this.showDay(todayISO());
   }
 
   private step(dir: number): void {
@@ -502,6 +518,29 @@ export class CalendarView extends ItemView {
     ];
     if (day === today && plan.leftovers.length) {
       sections.push({ ...base, key: "plan-left", kind: "none", label: "Overdue & carried over", tasks: plan.leftovers, defaultOpen: true, addPlaceholder: "" });
+    }
+    // Each active project's task notes with no day yet (and the project a tab sent here, active or not):
+    // drag one onto the clock to time-block it.
+    if (featureOn(s, "projects")) {
+      const all = this.plugin.store.getTasks();
+      const projects = this.plugin.projects.list().filter((p) => p.status === "active" || p.path === this.planProject);
+      for (const p of projects) {
+        const list = projectToPlan(all, p.path);
+        if (!list.length && p.path !== this.planProject) continue;
+        sections.push({
+          ...base,
+          key: `plan-project:${p.path}`,
+          kind: "none",
+          label: `📁 ${p.name}`,
+          tasks: list,
+          defaultOpen: p.path === this.planProject,
+          addPlaceholder: `＋ Add to ${p.name}…`,
+          emptyText: "Every task here has a day.",
+          onAdd: async (title) => {
+            await this.plugin.store.createTask({ title, scheduled: null, due: null, priority: "normal", contexts: [], project: new ProjectTaskSource(this.app, s).linkTo(p.path) });
+          },
+        });
+      }
     }
     sections.push(
       {
@@ -920,7 +959,7 @@ export class CalendarView extends ItemView {
 
   private chip(it: CalendarItem): HTMLElement {
     const el = createDiv({ cls: `brewin-chip-item kind-${it.kind} ${it.done ? "done" : ""}` });
-    if (it.kind === "event" || it.kind === "project" || it.kind === "training" || it.kind === "external") {
+    if (it.kind === "event" || it.kind === "project" || it.kind === "training" || it.kind === "external" || it.kind === "session") {
       const color = it.external?.color ?? categoryColor(this.plugin.settings, it.category);
       el.style.borderLeftColor = color;
       el.style.background = `color-mix(in srgb, ${color} 20%, var(--background-modifier-hover))`;
@@ -931,7 +970,7 @@ export class CalendarView extends ItemView {
     if (it.kind === "event" && it.location) el.setAttr("title", `📍 ${it.location}`);
     if (it.category === "Archived") el.addClass("brewin-archived");
     const glyph =
-      it.kind === "task" ? "●" : it.kind === "event" ? "▮" : it.kind === "project" ? "◆" : it.kind === "training" ? "▲" : it.kind === "birthday" ? "🎂" : it.kind === "note" ? "☐" : it.kind === "external" ? "📆" : "◇";
+      it.kind === "task" ? "●" : it.kind === "event" ? "▮" : it.kind === "project" ? "◆" : it.kind === "training" ? "▲" : it.kind === "birthday" ? "🎂" : it.kind === "note" ? "☐" : it.kind === "external" ? "📆" : it.kind === "session" ? "⏱" : "◇";
     el.createSpan({ cls: "g", text: glyph + " " });
     // A training session repeats by plan, not by RRULE — the 🔁 would be noise on every one.
     const label = (it.recurring && it.kind !== "training" ? "🔁 " : "") + (it.start ? `${it.start} ${it.title}` : it.title);
@@ -943,6 +982,7 @@ export class CalendarView extends ItemView {
       else if (it.kind === "training") void this.plugin.openTraining(it);
       else if (it.kind === "birthday") void this.plugin.openPath(it.path);
       else if (it.kind === "external") this.plugin.openExternal(it);
+      else if (it.kind === "session") this.plugin.openFocus(it.path);
       else this.openEdit(it);
     });
     if (it.kind === "event") {
@@ -1071,7 +1111,7 @@ export class CalendarView extends ItemView {
         const box = timeBox(it.start, it.end, hourPx);
         const place = places[idx];
         const ev = col.createDiv({ cls: `brewin-tg-event kind-${it.kind} ${it.done ? "done" : ""}` });
-        if (it.kind === "event" || it.kind === "training" || it.kind === "external") {
+        if (it.kind === "event" || it.kind === "training" || it.kind === "external" || it.kind === "session") {
           const color = it.external?.color ?? categoryColor(this.plugin.settings, it.category);
           ev.style.borderLeftColor = color;
           ev.style.background = `color-mix(in srgb, ${color} 25%, var(--background-primary))`;
@@ -1098,6 +1138,7 @@ export class CalendarView extends ItemView {
           const currentOcc = currentTask ? (currentTask.recurrenceAnchor === "due" ? currentTask.due : currentTask.scheduled) : null;
           if (it.kind === "training") void this.plugin.openTraining(it);
           else if (it.kind === "external") this.plugin.openExternal(it);
+          else if (it.kind === "session") this.plugin.openFocus(it.path);
           else if (it.slotTime && currentTask && it.date === currentOcc) void this.toggleSlot(it);
           else this.openEdit(it);
         });
@@ -1304,7 +1345,7 @@ export class CalendarView extends ItemView {
     // Project tasks belong to their project note, training to the Fitness plan and a birthday to
     // the person; none is this calendar's to move.
     // Another calendar's events are that calendar's.
-    if (item.kind === "project" || item.kind === "training" || item.kind === "birthday" || item.kind === "external") return;
+    if (item.kind === "project" || item.kind === "training" || item.kind === "birthday" || item.kind === "external" || item.kind === "session") return;
     el.addClass("brewin-draggable");
 
     let ghost: HTMLElement | null = null;
@@ -1735,6 +1776,10 @@ export class CalendarView extends ItemView {
 
     menu.addItem((i) => i.setTitle("Edit event…").setIcon("pencil").onClick(() => this.openEventByPath(path, occurrenceISO)));
     menu.addItem((i) => i.setTitle("Open note").setIcon("file").onClick(() => this.openNote(path)));
+    if (this.plugin.settings.features?.focus !== false) {
+      const timing = this.plugin.timer.isRunning(path);
+      menu.addItem((i) => i.setTitle(timing ? "Focus timer (timing)" : "Focus timer").setIcon("timer").onClick(() => this.plugin.openFocus(path)));
+    }
     menu.addSeparator();
     menu.addItem((i) =>
       i

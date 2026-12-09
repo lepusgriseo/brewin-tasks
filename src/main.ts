@@ -37,10 +37,11 @@ import { ProjectStore } from "./projectStore";
 import { birthdayLabel, birthdaysBetween } from "./birthdays";
 import { ProjectTask, ProjectTaskSource } from "./projectTasks";
 import { dayBrief, DayBrief } from "./dayBrief";
-import { rangeBrief, RangeBrief } from "./rangeBrief";
+import { rangeBrief, RangeBrief, Timed } from "./rangeBrief";
 import { sanitizeFlags } from "./statusFlags";
 import { sanitizeAttributes } from "./attributes";
-import { TaskTimer } from "./timer";
+import { TimeTracker } from "./timer";
+import { fromEvent, fromProject, fromTask, sessionsInRange, sessionsToItems, Trackable } from "./tracking";
 import { FloatingTimer } from "./floatingTimer";
 import { FocusModal } from "./focusModal";
 import { minutesText, pomodoroPhase } from "./timeTrack";
@@ -114,7 +115,7 @@ export default class BrewinTasksPlugin extends Plugin {
   birthdays!: BirthdayStore;
   projects!: ProjectStore;
   /** The focus timer — one clock at a time, kept on the task note. */
-  timer!: TaskTimer;
+  timer!: TimeTracker;
   /** The pill that shows a running clock while its focus window is shut. */
   floating!: FloatingTimer;
   /** The pending redraw after vault changes, if one is queued. */
@@ -164,13 +165,14 @@ export default class BrewinTasksPlugin extends Plugin {
     this.templates = new TemplateStore(this.app, this.settings);
     this.birthdays = new BirthdayStore(this.app, this.settings);
     this.projects = new ProjectStore(this.app, this.settings);
-    this.timer = new TaskTimer(this);
+    this.timer = new TimeTracker(this);
     this.floating = new FloatingTimer(this);
     this.timer.onChange(() => {
       this.floating.update();
       this.queueRefresh();
     });
     CaptureModal.openFocus = (path) => this.openFocus(path);
+    EventModal.openFocus = (path) => this.openFocus(path);
     CaptureModal.skip = (task) => this.act(() => this.skip(task)).then(() => this.refreshViews());
     CaptureModal.saveSettings = async () => {
       await this.saveSettings();
@@ -456,13 +458,17 @@ export default class BrewinTasksPlugin extends Plugin {
     this.registerEvent(this.app.workspace.on("file-open", () => this.syncHeaderActions()));
     this.registerEvent(this.app.workspace.on("layout-change", () => this.syncHeaderActions()));
     this.registerEvent(this.app.workspace.on("file-menu", (menu: Menu, file: TAbstractFile) => {
-      if (!(file instanceof TFile) || !this.isTaskFile(file.path) || !this.store.getByPath(file.path)) return;
-      menu.addItem((i) => i.setTitle("Open task window").setIcon("list-checks").setSection("open").onClick(() => this.editPath(file.path)));
-      if (featureOn(this.settings, "focus")) menu.addItem((i) => i.setTitle("Focus timer").setIcon("timer").setSection("open").onClick(() => this.openFocus(file.path)));
+      if (!(file instanceof TFile)) return;
+      const isTask = this.isTaskFile(file.path) && !!this.store.getByPath(file.path);
+      if (isTask) menu.addItem((i) => i.setTitle("Open task window").setIcon("list-checks").setSection("open").onClick(() => this.editPath(file.path)));
+      // Tasks, the Planner's events and projects all keep a clock.
+      const timeable = isTask || (file.path.startsWith(this.settings.eventsFolder + "/") && !!this.events.getByPath(file.path)) || (featureOn(this.settings, "projects") && this.projects.list().some((p) => p.path === file.path));
+      if (timeable && featureOn(this.settings, "focus")) menu.addItem((i) => i.setTitle("Focus timer").setIcon("timer").setSection("open").onClick(() => this.openFocus(file.path)));
     }));
-    // A clock started or stopped on another device arrives as a change to a task note.
+    // A clock started or stopped on another device arrives as a change to a task, event or project note.
     this.registerEvent(this.app.metadataCache.on("changed", (f) => {
-      if (f.path.startsWith(this.settings.itemsFolder + "/") || f.path.startsWith(this.settings.routinesFolder + "/")) this.timer.reload();
+      const s = this.settings;
+      if ([s.itemsFolder, s.routinesFolder, s.eventsFolder, s.projectsFolder].some((dir) => f.path.startsWith(dir + "/"))) this.timer.reload();
     }));
     this.registerEvent(this.app.vault.on("create", (f) => onVaultChange(f)));
     this.registerEvent(this.app.vault.on("delete", (f) => onVaultChange(f)));
@@ -509,6 +515,7 @@ export default class BrewinTasksPlugin extends Plugin {
     this.reminders?.stop();
     this.floating?.destroy();
     CaptureModal.openFocus = null;
+    EventModal.openFocus = null;
     CaptureModal.skip = null;
     CaptureModal.saveSettings = null;
     for (const [view, el] of this.headerActions) {
@@ -714,7 +721,29 @@ export default class BrewinTasksPlugin extends Plugin {
     }
   }
 
-  /** A task's focus window. Asking for another task's closes the open one first (asking, if it is timing). */
+  /**
+   * Everything that can be timed: task notes, the Planner's own events (not other calendars', not
+   * training) and, with projects on, project notes. The time report and the calendar layer read this.
+   */
+  trackables(): Trackable[] {
+    return [
+      ...this.store.getTasks().map(fromTask),
+      ...this.events.getEvents().map(fromEvent),
+      ...(featureOn(this.settings, "projects") ? this.projects.list().map(fromProject) : []),
+    ];
+  }
+
+  /** One of them, by its note's path. */
+  trackable(path: string): Trackable | null {
+    const task = this.store.getByPath(path);
+    if (task) return fromTask(task);
+    const ev = this.events.getEvents().find((e) => e.path === path);
+    if (ev) return fromEvent(ev);
+    const p = this.projects.list().find((x) => x.path === path);
+    return p ? fromProject(p) : null;
+  }
+
+  /** A task's, event's or project's focus window. Asking for another closes the open one first (asking, if it is timing). */
   openFocus(path: string): void {
     const current = FocusModal.current;
     if (current?.path === path) return;
@@ -726,8 +755,8 @@ export default class BrewinTasksPlugin extends Plugin {
   /** The command: the task note that's open, else the running clock's task, else pick one. */
   private pickFocus(): void {
     const active = this.app.workspace.getActiveFile();
-    const task = active ? this.store.getByPath(active.path) : null;
-    if (task) return this.openFocus(task.path);
+    // The open note, when it's a task, an event or a project.
+    if (active && this.trackable(active.path)) return this.openFocus(active.path);
     if (this.timer.running) return this.openFocus(this.timer.running.path);
     const open = this.store.getTasks().filter((t) => t.status !== "done");
     new TaskSuggestModal(this.app, open, (t) => this.openFocus(t.path), "Which task are you working on?").open();
@@ -739,16 +768,23 @@ export default class BrewinTasksPlugin extends Plugin {
    * and logged first). The floating timer shows it; without one, the focus window opens instead.
    */
   async quickFocus(task: Task): Promise<void> {
-    if (this.timer.isRunning(task.path)) return this.openFocus(task.path);
-    await this.timer.start(task);
-    if (!this.settings.timerFloating) this.openFocus(task.path);
-    else new Notice(`⏱ Timing “${task.title}”.`);
+    return this.focus(task.path);
+  }
+
+  /** ▶ on any task, event or project: start its clock (or open its window when it's already running). */
+  async focus(path: string): Promise<void> {
+    if (this.timer.isRunning(path)) return this.openFocus(path);
+    const item = this.trackable(path);
+    if (!item) return;
+    await this.timer.start(path);
+    if (!this.settings.timerFloating) this.openFocus(path);
+    else new Notice(`⏱ Timing “${item.title}”.`);
   }
 
   async pauseTimer(): Promise<void> {
     const run = this.timer.running;
     if (!run) return;
-    const title = this.store.getByPath(run.path)?.title ?? "the task";
+    const title = this.trackable(run.path)?.title ?? "it";
     const min = await this.timer.pause();
     new Notice(min ? `${minutesText(min)} logged on “${title}”.` : "Under half a minute — not logged.");
   }
@@ -857,7 +893,7 @@ export default class BrewinTasksPlugin extends Plugin {
   async calendarItems(
     fromISO: string,
     toISO: string,
-    o: { tasks?: boolean; events?: boolean; projectTasks?: boolean; shown?: (category: string) => boolean } = {}
+    o: { tasks?: boolean; events?: boolean; projectTasks?: boolean; sessions?: boolean; shown?: (category: string) => boolean } = {}
   ): Promise<CalendarItem[]> {
     const shown = o.shown ?? (() => true);
     const items: CalendarItem[] = [];
@@ -884,6 +920,11 @@ export default class BrewinTasksPlugin extends Plugin {
     items.push(...this.trainingItems(fromISO, toISO).filter((it) => shown(it.category)));
     // Birthdays from the people notes' DOB:: lines.
     items.push(...this.birthdayItems(fromISO, toISO));
+    // The ⏱ layer: focus sessions read from the time logs (the Calendar asks for it; nothing else does).
+    if (o.sessions && featureOn(this.settings, "focus")) {
+      const category = this.settings.timerCategory.trim() || "Focus";
+      if (shown(category)) items.push(...sessionsToItems(sessionsInRange(this.trackables(), fromISO, toISO, this.events.filedSessions()), category));
+    }
     return items;
   }
 
@@ -897,6 +938,7 @@ export default class BrewinTasksPlugin extends Plugin {
       items: [...(await this.calendarItems(iso, iso, { tasks: false })), ...noteTasksToItems(await this.noteTasks(), iso, iso)],
       tasks: this.store.getTasks(),
       projects: this.projects.list().map((info) => ({ info, openSteps: steps.get(info.path) ?? [] })),
+      timed: this.timed(),
     });
   }
 
@@ -908,8 +950,17 @@ export default class BrewinTasksPlugin extends Plugin {
       today: todayISO(),
       items: await this.calendarItems(fromISO, toISO, { tasks: false, projectTasks: false }),
       tasks: this.store.getTasks(),
-      focusCategory: this.settings.timerToCalendar ? this.settings.timerCategory : null,
+      // Focus notes from before 1.78 sit in this category: they're tracked time, not events.
+      focusCategory: this.settings.timerCategory.trim() || "Focus",
+      timed: this.timed(),
     });
+  }
+
+  /** Events and projects with time logged on them, for the day note's and the reviews' `tracked`. */
+  private timed(): Timed[] {
+    return this.trackables()
+      .filter((t): t is Trackable & { kind: "event" | "project" } => t.kind !== "task" && t.log.length > 0)
+      .map((t) => ({ path: t.path, title: t.title, timeLog: t.log, kind: t.kind }));
   }
 
   /** An event from another calendar, read-only: its details, and a copy into the Planner's own. */
@@ -933,7 +984,7 @@ export default class BrewinTasksPlugin extends Plugin {
   }
 
   openCapture(): void {
-    new CaptureModal(this.app, this.store, this.settings, () => this.refreshViews()).open();
+    this.newAnything();
   }
 
   /** The Pomodoro phase last seen, so a change is told once. */
@@ -1081,11 +1132,26 @@ export default class BrewinTasksPlugin extends Plugin {
   }
 
   /** The project window, empty; the dashboard opens on the new project when it's made. */
-  newProject(): void {
+  newProject(name = ""): void {
     new ProjectModal(this.app, this, null, (path) => runAsync(async () => {
       await this.activateView();
       for (const leaf of this.app.workspace.getLeavesOfType(BREWIN_VIEW_TYPE)) if (leaf.view instanceof DashboardView) leaf.view.showProject(path);
-    })).open();
+    }))
+      .withName(name)
+      .open();
+  }
+
+  /**
+   * The one ＋: the new-task window, with Task · Event · Project at its top. Switching carries what
+   * was typed into the event or project window. `prepare` fills the task window first (a project, a context).
+   */
+  newAnything(onCreated: () => void = () => this.refreshViews(), prepare: (m: CaptureModal) => CaptureModal = (m) => m): void {
+    prepare(new CaptureModal(this.app, this.store, this.settings, onCreated))
+      .withSwitch((kind, title) => {
+        if (kind === "event") new EventModal(this.app, this.events, this.settings, onCreated).withTemplateLibrary(this.templates).withTitle(title).open();
+        else if (featureOn(this.settings, "projects")) this.newProject(title);
+      }, featureOn(this.settings, "projects"))
+      .open();
   }
 
   /** "New project from template…": pick one, name the project, give it a deadline. */
@@ -1137,15 +1203,22 @@ export default class BrewinTasksPlugin extends Plugin {
     if (req.kind === "view") return this.openNamedView(req.view);
     if (req.kind === "unknown") return void new Notice(`Brewin Planner: ${req.reason}`);
     const path = this.findNote(req.note);
-    if (!path || !this.store.getByPath(path)) return void new Notice(`Brewin Planner: no task note called “${req.note}”.`);
-    if (req.kind === "edit") this.editPath(path);
-    else this.openFocus(path);
+    if (req.kind === "edit") {
+      if (!path || !this.store.getByPath(path)) return void new Notice(`Brewin Planner: no task note called “${req.note}”.`);
+      return this.editPath(path);
+    }
+    // A focus timer is kept on tasks, events and projects alike.
+    if (!path || !this.trackable(path)) return void new Notice(`Brewin Planner: no task, event or project called “${req.note}”.`);
+    this.openFocus(path);
   }
 
   /** A task from one line of words, read the way the capture box reads its title. */
   private async addFromText(text: string): Promise<TFile> {
-    const p = parseCapture(text);
+    const projects = featureOn(this.settings, "projects") ? new ProjectTaskSource(this.app, this.settings).listProjects(true) : [];
+    const p = parseCapture(text, new Date(), { projects });
+    const picked = p.project ? projects.find((x) => x.name === p.project) : null;
     return this.store.createTask({
+      project: picked ? new ProjectTaskSource(this.app, this.settings).linkTo(picked.path) : null,
       title: p.title || text.trim(),
       // A repeat needs a first day to count from.
       scheduled: p.date ?? (p.recurrence ? todayISO() : null),
@@ -1374,6 +1447,15 @@ export default class BrewinTasksPlugin extends Plugin {
     await this.activateCalendar();
     for (const leaf of this.app.workspace.getLeavesOfType(CALENDAR_VIEW_TYPE)) {
       if (leaf.view instanceof CalendarView) leaf.view.showDay(iso);
+    }
+  }
+
+  /** Today's hour grid with "To plan" open on one project's undated task notes, to drag onto the clock. */
+  async openCalendarForProject(path: string): Promise<void> {
+    await this.activateCalendar();
+    for (const leaf of this.app.workspace.getLeavesOfType(CALENDAR_VIEW_TYPE)) {
+      await leaf.loadIfDeferred();
+      if (leaf.view instanceof CalendarView) await leaf.view.planFor(path);
     }
   }
 

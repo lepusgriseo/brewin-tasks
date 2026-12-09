@@ -55,6 +55,11 @@ test("reads the fields Project HQ uses, empty ones as empty — and ignores an o
     completed: null,
     area: "",
     goal: "",
+    reviewEvery: null,
+    reviewed: null,
+    timeBudget: null,
+    timeLog: [],
+    timerStarted: null,
   });
   assert.equal(projectFromFrontmatter("p.md", "P", { status: "paused" }).status, null);
   assert.equal(projectFromFrontmatter("p.md", "P", { status: "parked" }).status, "parked");
@@ -243,6 +248,7 @@ test("the project reads as written straight after a write", () => {
 // ── 1.73: the project window, the cap, the log, templates ────────────────────
 
 import { capRoom, newProjectNote, readLog, statusLogLine, templateFromProject } from "../src/projects.ts";
+import { reviewState } from "../src/projects.ts";
 
 test("attributes are written, replaced and taken out line by line; core fields keep their places", () => {
   const note = "---\ntags:\n  - project\nstatus: active\nwaiting_on: \"\"\narea: Personal\ngoal: \"\"\ndue:\nstarted: 2026-11-01\ncompleted:\nbudget: 20\nmodified: 2026-11-01\n---\n# P\n";
@@ -350,4 +356,54 @@ test("untagStep takes #next off one step only", () => {
   assert.equal(untagStep(lines, 0, lines[0]), true);
   assert.deepEqual(lines, ["- [ ] A", "- [ ] B #next"]);
   assert.equal(untagStep(lines, 0, lines[0]), false);
+});
+
+test("review rhythm: review_every and reviewed are read, due from the last review or the start", () => {
+  const p = projectFromFrontmatter("P.md", "P", { status: "active", started: "2026-11-01", review_every: "2 weeks", reviewed: "2026-11-25" });
+  assert.equal(p.reviewEvery, 2);
+  assert.equal(p.reviewed, "2026-11-25");
+  assert.deepEqual(reviewState(p, "2026-12-08"), { due: false, next: "2026-12-09", late: 0 });
+  assert.deepEqual(reviewState(p, "2026-12-16"), { due: true, next: "2026-12-09", late: 7 });
+  // Never reviewed: counted from the start; no start either: due now.
+  assert.equal(reviewState({ ...p, reviewed: null }, "2026-11-15").due, true);
+  assert.deepEqual(reviewState({ ...p, reviewed: null, started: null }, "2026-11-15"), { due: true, next: null, late: 0 });
+  // No rhythm, or done: never due. Nonsense values read as none.
+  assert.equal(reviewState({ ...p, reviewEvery: null }, "2027-06-01").due, false);
+  assert.equal(reviewState({ ...p, status: "done" }, "2027-06-01").due, false);
+  for (const v of [0, 99, "often", ""]) assert.equal(projectFromFrontmatter("P.md", "P", { review_every: v }).reviewEvery, null);
+});
+
+test("review rhythm is written as bare values beside the dates", () => {
+  const text = "---\nstatus: active\ndue:\nstarted: 2026-11-01\nmodified: 2026-11-01\n---\n# P\n";
+  const out = withProjectFields(text, { review_every: 2, reviewed: "2026-12-09" });
+  assert.equal(out, "---\nstatus: active\ndue:\nstarted: 2026-11-01\nreview_every: 2\nreviewed: 2026-12-09\nmodified: 2026-11-01\n---\n# P\n");
+  assert.equal(withProjectFields(out, { review_every: null }), out.replace("review_every: 2", "review_every:"));
+});
+
+import { moveStepLine } from "../src/projects.ts";
+test("moveStepLine: a step and its indented lines move before or after another step", () => {
+  const t = ["# P", "## Tasks", "- [ ] A", "    - [ ] A1", "- [ ] B", "- [ ] C", "## Log"].join("\n");
+  const A = { line: 2, raw: "- [ ] A" }, B = { line: 4, raw: "- [ ] B" }, C = { line: 5, raw: "- [ ] C" };
+  assert.equal(moveStepLine(t, A, C, "after"), ["# P", "## Tasks", "- [ ] B", "- [ ] C", "- [ ] A", "    - [ ] A1", "## Log"].join("\n"));
+  assert.equal(moveStepLine(t, C, A, "before"), ["# P", "## Tasks", "- [ ] C", "- [ ] A", "    - [ ] A1", "- [ ] B", "## Log"].join("\n"));
+  // Dropped after a step that has children: below its children.
+  assert.equal(moveStepLine(t, C, A, "after"), ["# P", "## Tasks", "- [ ] A", "    - [ ] A1", "- [ ] C", "- [ ] B", "## Log"].join("\n"));
+  // Found by text when the line moved; refused onto itself, onto its own child, or when gone.
+  assert.equal(moveStepLine("x\n" + t, B, A, "before"), ["x", "# P", "## Tasks", "- [ ] B", "- [ ] A", "    - [ ] A1", "- [ ] C", "## Log"].join("\n"));
+  assert.equal(moveStepLine(t, A, A, "after"), null);
+  assert.equal(moveStepLine(t, A, { line: 3, raw: "    - [ ] A1" }, "after"), null);
+  assert.equal(moveStepLine(t, { line: 9, raw: "- [ ] Z" }, A, "after"), null);
+});
+
+test("time budget: time_budget reads like an estimate, and is written as minutes after the dates", () => {
+  assert.equal(projectFromFrontmatter("P.md", "P", { time_budget: "20h" }).timeBudget, 1200);
+  assert.equal(projectFromFrontmatter("P.md", "P", { time_budget: 90 }).timeBudget, 90);
+  assert.equal(projectFromFrontmatter("P.md", "P", { time_budget: "lots" }).timeBudget, null);
+  const p = projectFromFrontmatter("P.md", "P", { time_log: ["2026-12-09T10:00/10:30"], timer_started: "2026-12-09T11:00:00" });
+  assert.equal(p.timeLog.length, 1);
+  assert.ok(p.timerStarted);
+  const text = "---\nstatus: active\ndue:\nstarted: 2026-11-01\nmodified: 2026-11-01\n---\n# P\n";
+  const out = withProjectFields(text, { time_budget: 1200 });
+  assert.match(out, /\ntime_budget: 1200\n/);
+  assert.equal(withProjectFields(out, { time_budget: null }).includes("time_budget: 1200"), false);
 });

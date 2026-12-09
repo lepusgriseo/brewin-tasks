@@ -1,31 +1,24 @@
-// The focus timer: one clock at a time, on one task. It lives on the task note (`timer_started:`),
-// so it survives Obsidian closing, a phone sleeping, and shows on another device after a sync; and
-// every stopped session is logged there (`time_log:`, `time_spent:`) and, if settings say so, filed
-// as a calendar event under the focus category. The maths is in timeTrack.ts.
+// The focus timer: one clock at a time, on one task, event or project. It lives on that note
+// (`timer_started:`), so it survives Obsidian closing, a phone sleeping, and shows on another device
+// after a sync; and every stopped session is logged there (`time_log:`, `time_spent:`). Sessions show
+// on the calendar as a layer drawn from those logs (tracking.ts), not as notes of their own — the
+// Focus event notes made before 1.78 stay, and the layer leaves their sessions to them.
+// The maths is in timeTrack.ts and tracking.ts.
 
 import { Notice, TFile } from "obsidian";
 import type BrewinTasksPlugin from "./main";
 import { formatSession, formatStarted, parseTimeLog, PomodoroSettings, sessionMinutes, totalMinutes, workStretches } from "./timeTrack";
 import { todayISO } from "./dates";
-import { toWikilink } from "./task";
 import { Task } from "./types";
 import { completionRefusal } from "./status";
+import { runningClock } from "./tracking";
 
 /** Long enough for our own write to reach the metadata cache before the cache is trusted again. */
 const OWN_WRITE_MS = 3000;
 
-const pad = (n: number) => String(n).padStart(2, "0");
-const localDay = (ms: number) => {
-  const d = new Date(ms);
-  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
-};
-const localHM = (ms: number) => {
-  const d = new Date(ms);
-  return `${pad(d.getHours())}:${pad(d.getMinutes())}`;
-};
 const asList = (v: unknown): string[] => (Array.isArray(v) ? v.map(String) : v == null || v === "" ? [] : [String(v)]);
 
-export class TaskTimer {
+export class TimeTracker {
   private run: { path: string; start: number } | null = null;
   private listeners = new Set<() => void>();
   /** Until then, the cache may still hold what we just overwrote — `reload` leaves the clock alone. */
@@ -33,7 +26,7 @@ export class TaskTimer {
 
   constructor(private plugin: BrewinTasksPlugin) {}
 
-  /** The running clock, if any: which task, and since when (epoch ms). */
+  /** The running clock, if any: which note, and since when (epoch ms). */
   get running(): { path: string; start: number } | null {
     return this.run;
   }
@@ -57,33 +50,29 @@ export class TaskTimer {
   }
 
   /**
-   * Read the clock from the task notes: one left running before Obsidian closed, or started on another
+   * Read the clock from the notes: one left running before Obsidian closed, or started on another
    * device. With two running (two devices, one sync apart), the later one is shown.
    */
   reload(): void {
     if (Date.now() < this.ownWriteUntil) return;
-    const top = this.plugin.store
-      .getTasks()
-      .filter((t) => t.timerStarted != null)
-      .sort((a, b) => (b.timerStarted ?? 0) - (a.timerStarted ?? 0))[0];
-    const next = top ? { path: top.path, start: top.timerStarted! } : null;
+    const next = runningClock(this.plugin.trackables());
     if (next?.path === this.run?.path && next?.start === this.run?.start) return;
     this.run = next;
     this.changed();
   }
 
-  /** Start timing a task. Another task's clock is paused (and logged) first: one at a time. */
-  async start(task: Task): Promise<void> {
-    if (this.run?.path === task.path) return;
+  /** Start timing a task, event or project. Another clock is paused (and logged) first: one at a time. */
+  async start(path: string): Promise<void> {
+    if (this.run?.path === path) return;
     if (this.run) {
-      const other = this.plugin.store.getByPath(this.run.path)?.title ?? "the other task";
+      const other = this.plugin.trackable(this.run.path)?.title ?? "the other one";
       const min = await this.pause();
       new Notice(min ? `Paused “${other}” — ${min} min logged.` : `Paused “${other}”.`);
     }
     const start = Date.now();
-    this.run = { path: task.path, start };
+    this.run = { path, start };
     this.changed();
-    await this.write(task.path, (fm) => {
+    await this.write(path, (fm) => {
       fm.timer_started = formatStarted(start);
     });
   }
@@ -108,7 +97,6 @@ export class TaskTimer {
       delete fm.timer_started;
       for (const line of lines) appendSession(fm, line);
     });
-    for (let i = 0; i < lines.length; i++) await this.fileSession(run.path, stretches[i][0], stretches[i][1], lines[i]);
     return stretches.reduce((n, [s, e]) => n + sessionMinutes(s, e), 0);
   }
 
@@ -125,10 +113,9 @@ export class TaskTimer {
   async addSession(path: string, start: number, end: number): Promise<void> {
     const line = formatSession(start, end);
     await this.write(path, (fm) => appendSession(fm, line));
-    await this.fileSession(path, start, end, line);
   }
 
-  /** Change a logged session's times; its calendar event moves with it. */
+  /** Change a logged session's times. A Focus note filed for it before 1.78 goes; the layer shows it now. */
   async editSession(path: string, old: string, start: number, end: number): Promise<void> {
     const line = formatSession(start, end);
     await this.write(path, (fm) => {
@@ -136,10 +123,9 @@ export class TaskTimer {
       setLog(fm, log);
     });
     await this.unfileSession(path, old);
-    await this.fileSession(path, start, end, line);
   }
 
-  /** Remove a logged session, and its calendar event. */
+  /** Remove a logged session, and a Focus note filed for it before 1.78. */
   async deleteSession(path: string, line: string): Promise<void> {
     await this.write(path, (fm) => setLog(fm, asList(fm.time_log).filter((l) => l.trim() !== line)));
     await this.unfileSession(path, line);
@@ -153,39 +139,6 @@ export class TaskTimer {
       fn(fm);
       fm.modified = todayISO();
     });
-  }
-
-  /** The session as a calendar event, under the focus category (created the first time it's needed). */
-  private async fileSession(path: string, start: number, end: number, line: string): Promise<void> {
-    const s = this.plugin.settings;
-    if (!s.timerToCalendar) return;
-    const task = this.plugin.store.getByPath(path);
-    const name = task?.title ?? path.split("/").pop()!.replace(/\.md$/, "");
-    const category = s.timerCategory.trim() || "Focus";
-    if (!s.categories.some((c) => c.name === category)) {
-      s.categories.push({ name: category, color: "#2a78d6" });
-      await this.plugin.saveSettings();
-    }
-    const startDay = localDay(start);
-    const endDay = localDay(end);
-    try {
-      await this.plugin.events.createEvent({
-        title: name,
-        date: startDay,
-        endDate: endDay !== startDay ? endDay : null,
-        allDay: false,
-        startTime: localHM(start),
-        endTime: localHM(end),
-        category,
-        remind: "none",
-        task: toWikilink(path.split("/").pop()!.replace(/\.md$/, "")),
-        session: line,
-        body: `Focus session on ${toWikilink(path.split("/").pop()!.replace(/\.md$/, ""))}.`,
-      });
-    } catch (e) {
-      console.error("Brewin Planner: could not file the session in the calendar", e);
-      new Notice("The session is logged on the task, but its calendar event couldn't be made.");
-    }
   }
 
   private async unfileSession(path: string, line: string): Promise<void> {

@@ -6,6 +6,7 @@ import { projectNoteFromTemplate, ProjectTemplate } from "./projectTemplate";
 import { BrewinSettings } from "./settings";
 import { ProjectTask, ProjectTaskSource } from "./projectTasks";
 import { todayISO } from "./dates";
+import { Milestone, withMilestones } from "./milestones";
 import {
   applyPatch,
   newProjectNote,
@@ -19,6 +20,7 @@ import {
   ProjectStatus,
   statusPatch,
   makeNext,
+  moveStepLine,
   tagStep,
   tickStep,
   untagStep,
@@ -102,7 +104,7 @@ export class ProjectStore {
    * The project window's Save: a new name (the note is renamed, links follow), its fields, its
    * attributes, and a line in the log for a status or deadline that changed.
    */
-  async update(p: ProjectInfo, o: { name: string; patch: ProjectPatch; attrs: Record<string, AttrValue | null> }): Promise<ProjectInfo | null> {
+  async update(p: ProjectInfo, o: { name: string; patch: ProjectPatch; attrs: Record<string, AttrValue | null>; milestones?: Milestone[] }): Promise<ProjectInfo | null> {
     let info = p;
     const name = sanitizeFilename(o.name.trim());
     if (name && name !== p.name) {
@@ -122,12 +124,44 @@ export class ProjectStore {
       log.push(statusLogLine(info.status, status, patch.waiting_on ?? ""));
     }
     if (patch.due !== undefined && patch.due !== info.due) log.push(patch.due ? `Deadline: ${patch.due}` : "Deadline cleared");
-    return this.write(info, patch, (text) => log.reduce((t, line) => withLogEntry(t, today, line), text), o.attrs);
+    const ms = o.milestones;
+    return this.write(info, patch, (text) => log.reduce((t, line) => withLogEntry(t, today, line), ms ? withMilestones(text, ms) : text), o.attrs);
+  }
+
+  /** Set fields on a note just made, before the cache has read it (no log line, no `modified`). */
+  async setFields(path: string, patch: ProjectPatch): Promise<void> {
+    const file = this.app.vault.getAbstractFileByPath(path);
+    if (file instanceof TFile) await writeText(this.app, file, (text) => withProjectFields(text, patch));
+  }
+
+  /** A step dragged to a new place on its project's page: its line (and sub-lines) moved in the note. */
+  async moveStep(path: string, from: { line: number; raw: string }, to: { line: number; raw: string }, place: "before" | "after"): Promise<boolean> {
+    const file = this.app.vault.getAbstractFileByPath(path);
+    if (!(file instanceof TFile)) return false;
+    let moved = false;
+    await writeText(this.app, file, (text) => {
+      const out = moveStepLine(text, from, to, place);
+      moved = out !== null;
+      return out ?? text;
+    });
+    return moved;
+  }
+
+  /** Write a project's milestones (the `## Milestones` list in its note). */
+  async setMilestones(path: string, list: Milestone[]): Promise<void> {
+    const file = this.app.vault.getAbstractFileByPath(path);
+    if (file instanceof TFile) await writeText(this.app, file, (text) => withMilestones(text, list));
   }
 
   setStatus(p: ProjectInfo, status: ProjectStatus, waitingOn = ""): Promise<ProjectInfo | null> {
     const line = statusLogLine(p.status, status, waitingOn);
     return this.write(p, statusPatch(p, status, todayISO(), waitingOn), (text) => withLogEntry(text, todayISO(), line));
+  }
+
+  /** Its own review done: `reviewed:` today, and a line in the log. */
+  markReviewed(p: ProjectInfo): Promise<ProjectInfo | null> {
+    const today = todayISO();
+    return this.write(p, { reviewed: today }, (text) => withLogEntry(text, today, "Reviewed"));
   }
 
   setDue(p: ProjectInfo, iso: string | null): Promise<ProjectInfo | null> {

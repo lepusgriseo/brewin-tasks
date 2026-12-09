@@ -3,7 +3,7 @@
 //   obsidian://brewin-planner?vault=<vault>&add=<words>&window the task window, those words in it
 //   obsidian://brewin-planner?vault=<vault>&view=<view>        today, week, inbox, calendar, plan…
 //   obsidian://brewin-planner?vault=<vault>&edit=<note>        a task's window
-//   obsidian://brewin-planner?vault=<vault>&focus=<note>       a task's focus timer
+//   obsidian://brewin-planner?vault=<vault>&focus=<note>       a task's, event's or project's focus timer
 // What a link asks for is worked out here; main.ts carries it out. Pure, no Obsidian imports.
 
 export const URI_ACTION = "brewin-planner";

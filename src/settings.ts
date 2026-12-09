@@ -216,6 +216,8 @@ export interface BrewinSettings {
   boardBy: Record<string, string>;
   /** Today's ✅ Completed section is open. */
   todayDoneOpen: boolean;
+  /** The first-run "Start here" card was put away. */
+  startHereHidden: boolean;
 
   // ── 1.65: planning the day ──────────────────────────────────────────────────
   /** Show the "To plan" panel beside the Day, 3-day and Week calendars. */
@@ -340,6 +342,7 @@ export const DEFAULT_SETTINGS: BrewinSettings = {
   layouts: {},
   boardBy: {},
   todayDoneOpen: false,
+  startHereHidden: false,
   propertyTypesVersion: 0,
   showPlanPanel: true,
   planPanelOpen: true,
@@ -442,12 +445,12 @@ export class BrewinSettingTab extends PluginSettingTab {
       "One-off tasks folder": "folders", "Recurring tasks folder": "folders", "Done folder": "folders", "Events folder": "folders",
       "Events archive folder": "folders", "Trips folder": "folders", "Templates folder": "folders",
       "Projects folder": "projects", "Goals folder": "goals",
-      Contexts: "tasks", "Show completed": "tasks",
-      "Show project tasks": "projects", "Show project tasks on calendar": "projects",
-      "Dashboard in the right sidebar (desktop)": "dashboard",
-      Vibrate: "reminders", "Desktop system notification": "reminders", "Test a reminder": "reminders",
-      "Hold to drag": "calendar", "Trackable hours per day": "calendar", "Default task block length": "calendar",
-      "Default calendar view": "calendar", "First day of week": "calendar",
+      "Contexts to offer": "tasks", "Show what's done today": "tasks",
+      "Project steps on the dashboard": "projects", "Project steps on the calendar": "projects",
+      "Open the dashboard in the right sidebar": "dashboard",
+      "Vibrate with a reminder": "reminders", "Also as a system notification": "reminders", "Test a reminder": "reminders",
+      "Hold before dragging (ms)": "calendar", "Trackable hours per day": "calendar", "Task block length (minutes)": "calendar",
+      "Calendar opens on": "calendar", "Weeks start on": "calendar",
       "Auto-schedule window start": "planDay", "Auto-schedule window end": "planDay",
     };
     /** Headings kept as sections inside a page that gathers more than one. */
@@ -524,9 +527,9 @@ export class BrewinSettingTab extends PluginSettingTab {
     const features: SettingDefinitionPage[] = [
       feature("projects", "projects", "⚡ Projects", "Project notes, the Projects view, the cap and project attributes.", "The Projects view, project tasks on the dashboard and calendar, the task list in project notes, and the project commands."),
       feature("goals", "goals", "🎯 Goals", "Goal notes, and the projects that serve them.", "The Goals view, and a project's goal."),
-      feature("birthdays", "birthdays", "🎂 Birthdays", "Birthdays from your people notes.", "The Birthdays view, 🎂 on the calendar and birthdays in the morning digest."),
+      feature("birthdays", "birthdays", "🎂 Birthdays", "Birthdays from your people notes.", "The Birthdays view, 🎂 on the calendar and birthdays in the morning summary."),
       feature("focus", "focus", "⏱️ Focus timer", "Timing a task, Pomodoro, and sessions on the calendar.", "⏱ and ▶ Focus buttons, the floating timer and the focus commands."),
-      legacy("reminders", "Enable reminders", () => s.remindersEnabled, "🔔 Reminders", "Reminders before tasks and events, and the morning summary."),
+      legacy("reminders", "Use reminders", () => s.remindersEnabled, "🔔 Reminders", "Reminders before tasks and events, and the morning summary."),
       legacy("training", "Show the Fitness plan", () => s.trainingOnCalendar, "🏋️ Training", "Brewin Fitness's plan on the calendar."),
       feature("planDay", "planDay", "🗓️ Planning the day", "Plan my day, Shut down the day, and the “To plan” panel.", "Plan my day and Shut down the day, and the “To plan” panel beside the calendar."),
       feature("noteTasks", "noteTasks", "📝 Tasks in your notes", "Checkboxes in other notes, read as tasks.", "Dated checkboxes and #task lines in your notes show with your tasks."),
@@ -567,7 +570,7 @@ export class BrewinSettingTab extends PluginSettingTab {
       "templatesFolder"
     );
 
-    defs.push(settingRow("Contexts", "Comma-separated context tags offered on capture.", (sr) => sr.addText((t) =>
+    defs.push(settingRow("Contexts to offer", "Comma-separated. Offered as @tags when you capture a task.", (sr) => sr.addText((t) =>
         t.setValue(this.plugin.settings.contexts.join(", ")).onChange(async (v) => {
           this.plugin.settings.contexts = v
             .split(",")
@@ -577,7 +580,7 @@ export class BrewinSettingTab extends PluginSettingTab {
         })
       )));
 
-    defs.push(settingRow("Show project tasks", "Surface open checkboxes from #project notes in the dashboard.", (sr) => sr.addToggle((t) =>
+    defs.push(settingRow("Project steps on the dashboard", "Open checkboxes in your project notes, shown with your tasks on Today and in the dashboard.", (sr) => sr.addToggle((t) =>
         t.setValue(this.plugin.settings.showProjectTasks).onChange(async (v) => {
           this.plugin.settings.showProjectTasks = v;
           await this.plugin.saveSettings();
@@ -585,7 +588,7 @@ export class BrewinSettingTab extends PluginSettingTab {
         })
       )));
 
-    defs.push(settingRow("Show completed", "Show a collapsible 'Done today' list in the dashboard.", (sr) => sr.addToggle((t) =>
+    defs.push(settingRow("Show what's done today", "A folding “Done today” list at the foot of the dashboard.", (sr) => sr.addToggle((t) =>
         t.setValue(this.plugin.settings.showCompleted).onChange(async (v) => {
           this.plugin.settings.showCompleted = v;
           await this.plugin.saveSettings();
@@ -593,9 +596,9 @@ export class BrewinSettingTab extends PluginSettingTab {
         })
       )));
 
-    defs.push(settingRow("Calendar layers", "Tip: you can also toggle these — and individual event categories — by clicking the legend on the calendar.", (sr) => sr));
+    defs.push(note("What the calendar draws. The legend on the calendar switches these too, and single event categories."));
 
-    defs.push(settingRow("Show tasks on calendar", undefined, (sr) => sr.addToggle((t) =>
+    defs.push(settingRow("Tasks on the calendar", undefined, (sr) => sr.addToggle((t) =>
         t.setValue(this.plugin.settings.showTasksOnCalendar).onChange(async (v) => {
           this.plugin.settings.showTasksOnCalendar = v;
           await this.plugin.saveSettings();
@@ -603,7 +606,7 @@ export class BrewinSettingTab extends PluginSettingTab {
         })
       )));
 
-    defs.push(settingRow("Show events on calendar", undefined, (sr) => sr.addToggle((t) =>
+    defs.push(settingRow("Events on the calendar", undefined, (sr) => sr.addToggle((t) =>
         t.setValue(this.plugin.settings.showEventsOnCalendar).onChange(async (v) => {
           this.plugin.settings.showEventsOnCalendar = v;
           await this.plugin.saveSettings();
@@ -611,7 +614,7 @@ export class BrewinSettingTab extends PluginSettingTab {
         })
       )));
 
-    defs.push(settingRow("Show 'this month' task panel", "A panel beside the Month view for tasks to do sometime this month rather than on one day. Press-and-hold a row to drag it onto a day, or drag a task off the calendar onto the panel.", (sr) => sr.addToggle((t) =>
+    defs.push(settingRow("“This month” panel", "A panel beside the Month view for tasks to do sometime this month rather than on one day. Press-and-hold a row to drag it onto a day, or drag a task off the calendar onto the panel.", (sr) => sr.addToggle((t) =>
         t.setValue(this.plugin.settings.showMonthTasks).onChange(async (v) => {
           this.plugin.settings.showMonthTasks = v;
           await this.plugin.saveSettings();
@@ -619,7 +622,7 @@ export class BrewinSettingTab extends PluginSettingTab {
         })
       )));
 
-    defs.push(settingRow("Show 'this week' task panel", "A panel beside the Week view for tasks to do sometime this week. Press-and-hold a row to drag it onto a day or time slot, or drag a task off the calendar onto the panel.", (sr) => sr.addToggle((t) =>
+    defs.push(settingRow("“This week” panel", "A panel beside the Week view for tasks to do sometime this week. Press-and-hold a row to drag it onto a day or time slot, or drag a task off the calendar onto the panel.", (sr) => sr.addToggle((t) =>
         t.setValue(this.plugin.settings.showWeekTasks).onChange(async (v) => {
           this.plugin.settings.showWeekTasks = v;
           await this.plugin.saveSettings();
@@ -627,7 +630,7 @@ export class BrewinSettingTab extends PluginSettingTab {
         })
       )));
 
-    defs.push(settingRow("Show time-by-category panel", "A breakdown of tracked hours for the calendar range you're viewing.", (sr) => sr.addToggle((t) =>
+    defs.push(settingRow("Time-by-category panel", "A breakdown of tracked hours for the calendar range you're viewing.", (sr) => sr.addToggle((t) =>
         t.setValue(this.plugin.settings.showTimePanel).onChange(async (v) => {
           this.plugin.settings.showTimePanel = v;
           await this.plugin.saveSettings();
@@ -635,7 +638,7 @@ export class BrewinSettingTab extends PluginSettingTab {
         })
       )));
 
-    defs.push(settingRow("Show project tasks on calendar", "Overlay dated #project tasks (coloured as the Projects category); click one to open the project.", (sr) => sr.addToggle((t) =>
+    defs.push(settingRow("Project steps on the calendar", "Dated checkboxes from your project notes, in the Projects category's colour. Tap one to open its project.", (sr) => sr.addToggle((t) =>
         t.setValue(this.plugin.settings.showProjectTasksOnCalendar).onChange(async (v) => {
           this.plugin.settings.showProjectTasksOnCalendar = v;
           await this.plugin.saveSettings();
@@ -643,7 +646,7 @@ export class BrewinSettingTab extends PluginSettingTab {
         })
       )));
 
-    defs.push(settingRow("Show unallocated time", "Include the time not covered by any event in the breakdown.", (sr) => sr.addToggle((t) =>
+    defs.push(settingRow("Count unallocated time", "In the time-by-category panel, the time no event covers.", (sr) => sr.addToggle((t) =>
         t.setValue(this.plugin.settings.showUnallocated).onChange(async (v) => {
           this.plugin.settings.showUnallocated = v;
           await this.plugin.saveSettings();
@@ -683,14 +686,14 @@ export class BrewinSettingTab extends PluginSettingTab {
           this.plugin.refreshViews();
         })
       )));
-    defs.push(settingRow("Show birthdays on the calendar", undefined, (sr) => sr.addToggle((t) =>
+    defs.push(settingRow("Birthdays on the calendar", undefined, (sr) => sr.addToggle((t) =>
         t.setValue(this.plugin.settings.birthdaysOnCalendar).onChange(async (v) => {
           this.plugin.settings.birthdaysOnCalendar = v;
           await this.plugin.saveSettings();
           this.plugin.refreshViews();
         })
       )));
-    defs.push(settingRow("Birthdays in the morning digest", "On the day, and a warning ahead of it. With the digest off, they get a notification of their own at 09:00.", (sr) => sr.addToggle((t) =>
+    defs.push(settingRow("Birthdays in the morning summary", "On the day, and a warning ahead of it. With the summary off, they get a notification of their own at 09:00.", (sr) => sr.addToggle((t) =>
         t.setValue(this.plugin.settings.birthdayReminders).onChange(async (v) => {
           this.plugin.settings.birthdayReminders = v;
           this.plugin.reminders?.markStale();
@@ -776,7 +779,7 @@ export class BrewinSettingTab extends PluginSettingTab {
           }
         })
       )));
-    defs.push(settingRow("Dashboard in the right sidebar (desktop)", "Phones always open the dashboard and time report in the main area.", (sr) => sr.addToggle((tg) =>
+    defs.push(settingRow("Open the dashboard in the right sidebar", "Desktop only: phones always open the dashboard and the time report in the main area.", (sr) => sr.addToggle((tg) =>
         tg.setValue(this.plugin.settings.dashboardInSidebar).onChange(async (v) => {
           this.plugin.settings.dashboardInSidebar = v;
           await this.plugin.saveSettings();
@@ -787,7 +790,7 @@ export class BrewinSettingTab extends PluginSettingTab {
     defs.push(note("Foreground only: reminders fire while Obsidian is open. Nothing fires when the app is " +
         "closed, or backgrounded on Android — plugins get no background execution."));
 
-    defs.push(settingRow("Enable reminders", undefined, (sr) => sr.addToggle((t) =>
+    defs.push(settingRow("Use reminders", undefined, (sr) => sr.addToggle((t) =>
         t.setValue(this.plugin.settings.remindersEnabled).onChange(async (v) => {
           this.plugin.settings.remindersEnabled = v;
           await this.plugin.saveSettings();
@@ -817,7 +820,7 @@ export class BrewinSettingTab extends PluginSettingTab {
         })
       )));
 
-    defs.push(settingRow("Morning summary at", "HH:MM digest of what's due today. Leave blank to turn it off.", (sr) => sr.addText((t) =>
+    defs.push(settingRow("Morning summary at", "HH:MM: what's due today, in one notice. Blank for none.", (sr) => sr.addText((t) =>
         t.setPlaceholder("08:00").setValue(this.plugin.settings.reminderDigestTime).onChange(async (v) => {
           const s = v.trim();
           this.plugin.settings.reminderDigestTime = s === "" || /^\d{1,2}:\d{2}$/.test(s) ? s : "08:00";
@@ -842,7 +845,7 @@ export class BrewinSettingTab extends PluginSettingTab {
       )));
 
     defs.push(heading("Cross-plugin backlog"));
-    defs.push(note("The morning digest and the Attention tab can also report what Brewin Habits and Brewin " +
+    defs.push(note("The morning summary and the Attention tab can also report what Brewin Habits and Brewin " +
         "Fitness say you're behind on, read from their shared backlog notes."));
 
     defs.push(settingRow("Accountability folder", "Where the shared backlog notes (this plugin's own + the sibling plugins') live.", (sr) => sr.addText((t) =>
@@ -860,7 +863,7 @@ export class BrewinSettingTab extends PluginSettingTab {
         })
       )));
 
-    defs.push(settingRow("Digest includes habits & fitness", "Turn off to go back to a tasks-only morning digest.", (sr) => sr.addToggle((t) =>
+    defs.push(settingRow("Habits and training in the morning summary", "Off: the morning summary counts tasks only.", (sr) => sr.addToggle((t) =>
         t.setValue(this.plugin.settings.digestIncludeCrossPlugin).onChange(async (v) => {
           this.plugin.settings.digestIncludeCrossPlugin = v;
           this.plugin.reminders?.markStale();
@@ -868,21 +871,21 @@ export class BrewinSettingTab extends PluginSettingTab {
         })
       )));
 
-    defs.push(settingRow("Default to Attention when behind", "A freshly opened dashboard opens on the Attention tab instead of Today when there's backlog.", (sr) => sr.addToggle((t) =>
+    defs.push(settingRow("Open on Attention when behind", "A freshly opened dashboard opens on the Attention tab instead of Today when there's backlog.", (sr) => sr.addToggle((t) =>
         t.setValue(this.plugin.settings.dashboardDefaultToAttentionWhenBehind).onChange(async (v) => {
           this.plugin.settings.dashboardDefaultToAttentionWhenBehind = v;
           await this.plugin.saveSettings();
         })
       )));
 
-    defs.push(settingRow("Vibrate", "Android, where the device supports it.", (sr) => sr.addToggle((t) =>
+    defs.push(settingRow("Vibrate with a reminder", "Android, where the device supports it.", (sr) => sr.addToggle((t) =>
         t.setValue(this.plugin.settings.reminderVibrate).onChange(async (v) => {
           this.plugin.settings.reminderVibrate = v;
           await this.plugin.saveSettings();
         })
       )));
 
-    defs.push(settingRow("Desktop system notification", "Also raise an OS notification, so it reaches you when Obsidian isn't the focused window.", (sr) => sr.addToggle((t) =>
+    defs.push(settingRow("Also as a system notification", "Desktop: also raise an OS notification, so it reaches you when Obsidian isn't the focused window.", (sr) => sr.addToggle((t) =>
         t.setValue(this.plugin.settings.reminderSystemNotification).onChange(async (v) => {
           this.plugin.settings.reminderSystemNotification = v;
           await this.plugin.saveSettings();
@@ -891,7 +894,7 @@ export class BrewinSettingTab extends PluginSettingTab {
 
     defs.push(settingRow("Test a reminder", "Fires one right now — the quickest way to check sound and permissions.", (sr) => sr.addButton((b) => b.setButtonText("Test").onClick(() => this.plugin.reminders.testFire()))));
 
-    defs.push(settingRow("Hold to drag", "Milliseconds to press and hold before an item can be dragged. A plain tap always " +
+    defs.push(settingRow("Hold before dragging (ms)", "Milliseconds to press and hold before an item can be dragged. A plain tap always " +
           "opens the item instead. Lower is quicker; higher is harder to trigger by accident.", (sr) => sr.addText((t) =>
         numeric(t).setValue(String(this.plugin.settings.dragHoldMs)).onChange(async (v) => {
           const n = Number(v);
@@ -911,7 +914,7 @@ export class BrewinSettingTab extends PluginSettingTab {
       )));
 
 
-    defs.push(settingRow("Default task block length", "Minutes given to a task dragged onto a calendar time slot.", (sr) => sr.addText((t) =>
+    defs.push(settingRow("Task block length (minutes)", "How long a task dragged onto a time on the calendar is, when it has no estimate.", (sr) => sr.addText((t) =>
         numeric(t).setValue(String(this.plugin.settings.defaultTaskMinutes)).onChange(async (v) => {
           const n = Number(v);
           this.plugin.settings.defaultTaskMinutes = Number.isFinite(n) && n > 0 ? Math.round(n) : 60;
@@ -930,7 +933,7 @@ export class BrewinSettingTab extends PluginSettingTab {
     timeOfDay("Auto-schedule window start", "\"Auto-schedule today\" never places anything before this time.", "autoScheduleStart", "09:00");
     timeOfDay("Auto-schedule window end", "...or after this time.", "autoScheduleEnd", "18:00");
 
-    defs.push(settingRow("Default calendar view", "Which view the calendar pane opens on — it doesn't remember whatever you last left it on.", (sr) => sr.addDropdown((d) =>
+    defs.push(settingRow("Calendar opens on", "The view a newly opened calendar shows. It doesn't remember the one you last left it on.", (sr) => sr.addDropdown((d) =>
         d
           .addOption("month", "Month")
           .addOption("week", "Week")
@@ -942,7 +945,7 @@ export class BrewinSettingTab extends PluginSettingTab {
           })
       )));
 
-    defs.push(settingRow("First day of week", "Used by the date picker.", (sr) => sr.addDropdown((d) =>
+    defs.push(settingRow("Weeks start on", "Used by the date picker.", (sr) => sr.addDropdown((d) =>
         d
           .addOption("1", "Monday")
           .addOption("0", "Sunday")
@@ -1169,12 +1172,13 @@ export class BrewinSettingTab extends PluginSettingTab {
       this.plugin.refreshViews();
     };
     defs.push(heading("Focus timer"));
-    defs.push(note("⏱ on a task opens its focus window: a clock you start, pause and finish, the time logged against the " +
-        "estimate, and every session. Sessions are saved on the task note (time_log, time_spent)."));
+    defs.push(note("▶ or ⏱ on a task, an event or a project starts its clock or opens its focus window: the time logged against " +
+        "what was planned (a task's estimate, an event's booked time, a project's budget), and every session. Sessions are saved " +
+        "on that note (time_log, time_spent); the ⏱ Time view sets planned against actual for everything."));
     defs.push(settingRow("Ask before leaving a running timer", "Closing the focus window while its clock runs asks whether to stay. Leaving never stops the clock.", (sr) => sr.addToggle((t) => t.setValue(s.timerConfirmLeave).onChange(async (v) => { s.timerConfirmLeave = v; await save(); }))));
     defs.push(settingRow("Floating timer", "While a clock runs and its window is shut, a small timer stays on screen, over any note. Tap it to go back.", (sr) => sr.addToggle((t) => t.setValue(s.timerFloating).onChange(async (v) => { s.timerFloating = v; await save(); this.plugin.floating?.update(); }))));
-    defs.push(settingRow("Add sessions to the calendar", "Each session also becomes an event, so the Calendar shows when you worked and the Time report counts it.", (sr) => sr.addToggle((t) => t.setValue(s.timerToCalendar).onChange(async (v) => { s.timerToCalendar = v; await save(); }))));
-    defs.push(settingRow("Calendar category", "The event category sessions are filed under — its own folder of the events folder, and its own colour.", (sr) => sr.addText((t) =>
+    defs.push(settingRow("Show focus sessions on the calendar", "A ⏱ layer on the Calendar showing when you worked, read from the time logs — no notes are made. Tap one for its focus window.", (sr) => sr.addToggle((t) => t.setValue(s.timerToCalendar).onChange(async (v) => { s.timerToCalendar = v; await save(); }))));
+    defs.push(settingRow("Calendar category", "The category whose colour the ⏱ layer takes, and that the Time report counts focus time under. Focus notes made before 1.78 live in its folder.", (sr) => sr.addText((t) =>
         t.setPlaceholder("Focus").setValue(s.timerCategory).onChange(async (v) => {
           s.timerCategory = v.trim() || "Focus";
           await save();

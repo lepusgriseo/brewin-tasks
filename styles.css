@@ -1974,6 +1974,7 @@ body.is-phone .brewin-plan-btns button, body.is-phone .brewin-plan-est button { 
 .brewin-tl-mark.is-task { border-radius: 3px; }
 .brewin-tl-mark.is-span { top: 16px; height: 5px; margin-left: 0; border: none; border-radius: 3px; }
 .brewin-tl-mark.is-overdue { background: var(--text-error); }
+.brewin-tl-mark.is-milestone { border-radius: 2px; transform: rotate(45deg); background: var(--color-purple); }
 .brewin-tl-mark:focus-visible { outline: 2px solid var(--interactive-accent); outline-offset: 2px; }
 body.is-phone .brewin-tl-name { flex-basis: 120px; width: 120px; }
 @media (pointer: coarse) {
@@ -2047,6 +2048,10 @@ svg.brewin-chart-spark { width: 90px; height: 24px; margin: 2px 0; }
 .brewin-chart .brewin-chart-total { stroke: var(--text-faint); stroke-width: 1; stroke-dasharray: 2 3; }
 .brewin-chart .brewin-chart-now { stroke: var(--text-faint); stroke-width: 1; }
 .brewin-chart .brewin-chart-due { stroke: var(--color-red); stroke-width: 1.2; stroke-dasharray: 4 3; }
+.brewin-chart .brewin-chart-milestone { stroke: var(--color-purple); stroke-width: 1.2; stroke-dasharray: 1 3; }
+.brewin-chart .brewin-chart-milestone-label { fill: var(--color-purple); }
+.brewin-proj-milestones { display: flex; flex-direction: column; gap: 2px; margin: 6px 0; font-size: var(--font-ui-small); color: var(--text-muted); }
+.brewin-proj-milestone.is-passed { color: var(--text-faint); }
 .brewin-chart .brewin-chart-done { fill: none; stroke: var(--interactive-accent); stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; vector-effect: non-scaling-stroke; }
 .brewin-chart .brewin-chart-dot { fill: var(--interactive-accent); }
 .brewin-chart .brewin-chart-forecast { stroke: var(--interactive-accent); stroke-width: 1.5; stroke-dasharray: 5 4; opacity: 0.8; vector-effect: non-scaling-stroke; }
@@ -2265,3 +2270,80 @@ svg.brewin-focus-donut { width: 160px; height: 160px; flex: 0 0 auto; overflow: 
 /* Today · a project's overdue steps, folded under today's */
 .brewin-section-header.brewin-subsection { margin-top: 6px; }
 .brewin-section-header.brewin-subsection .brewin-section-title { color: var(--text-muted); font-size: var(--font-ui-smaller); }
+
+/* Project window: milestone rows (date, name, ✕). */
+.brewin-milestone-row { display: flex; gap: 6px; align-items: center; margin: 0 0 6px; }
+.brewin-milestone-row .brewin-milestone-date { flex: 0 0 auto; }
+.brewin-milestone-row input.brewin-milestone-name.brewin-milestone-input { flex: 1 1 auto; min-width: 0; width: auto; }
+body.is-phone .brewin-milestone-row input { font-size: 16px; min-height: 44px; }
+body.is-phone .brewin-milestone-row .clickable-icon { min-width: 44px; min-height: 44px; justify-content: center; }
+
+/* The outlook chip opens its reasoning. */
+.brewin-proj-outlook[role="button"] { cursor: pointer; }
+.brewin-proj-outlook[role="button"]:focus-visible { outline: 2px solid var(--interactive-accent); outline-offset: 2px; }
+.brewin-info-lines { padding-left: 1.2em; margin: 0 0 12px; }
+.brewin-info-lines li { margin: 4px 0; }
+body.is-phone .brewin-proj-outlook[role="button"] { display: inline-flex; align-items: center; min-height: 44px; }
+
+/* The one ＋: Task · Event · Project at the top of the new-task window. */
+.brewin-capture-kind { margin: 0 0 12px; }
+body.is-phone .brewin-capture-kind button { min-height: 44px; }
+
+/* First run: the Start here card on an empty Today. */
+.brewin-start-here { border: 1px solid var(--background-modifier-border); border-radius: 8px; padding: 12px; margin: 0 0 12px; background: var(--background-secondary); }
+.brewin-start-here-title { font-weight: var(--font-semibold); margin-bottom: 6px; }
+.brewin-start-here-line { display: flex; gap: 8px; align-items: flex-start; padding: 6px 4px; border-radius: 6px; cursor: pointer; }
+.brewin-start-here-line:hover { background: var(--background-modifier-hover); }
+.brewin-start-here-line:focus-visible { outline: 2px solid var(--interactive-accent); outline-offset: 1px; }
+.brewin-start-here-icon { flex: 0 0 auto; }
+.brewin-start-here-buttons { display: flex; gap: 8px; margin-top: 8px; flex-wrap: wrap; }
+body.is-phone .brewin-start-here-line { min-height: 44px; align-items: center; }
+body.is-phone .brewin-start-here-buttons button { min-height: 44px; }
+
+/* Reordering a project's steps: a line where the dragged step will land. */
+.brewin-step-list .brewin-step-drop-before { box-shadow: inset 0 2px 0 var(--interactive-accent); }
+.brewin-step-list .brewin-step-drop-after { box-shadow: inset 0 -2px 0 var(--interactive-accent); }
+
+/* ── 1.78 Planned vs actual ───────────────────────────────────────────── */
+/* Two thin bars on one scale under each row: the plan (muted) and what was logged (accent; orange past
+   the plan). The row's words carry the figures; the bars only show the shape. */
+.brewin-pva-track { margin-top: 3px; height: 6px; border-radius: 3px; background: var(--background-modifier-border); overflow: hidden; }
+.brewin-pva-fill { height: 100%; border-radius: 3px; }
+.brewin-pva-fill.is-plan { background: var(--text-faint); }
+.brewin-pva-fill.is-actual { background: var(--interactive-accent); }
+.brewin-pva-row.is-over .brewin-pva-fill.is-actual,
+.brewin-pva-line.is-over .brewin-pva-fill.is-actual { background: var(--color-orange); }
+.brewin-pva-row.is-over .brewin-tb-val { color: var(--color-orange); }
+.brewin-pva-row.is-link { cursor: pointer; border-radius: var(--radius-s); padding: 2px 4px; margin-left: -4px; margin-right: -4px; }
+.brewin-pva-row.is-link:hover { background: var(--background-modifier-hover); }
+
+/* The line in the task and event windows: words, a bar, ⏱ to the focus window. */
+.brewin-pva-line { display: grid; grid-template-columns: 1fr auto; align-items: center; gap: 4px 8px; margin: 10px 0 4px; padding: 8px 10px; border-radius: var(--radius-m); background: var(--background-secondary); font-size: var(--font-ui-small); }
+.brewin-pva-words { grid-column: 1; color: var(--text-normal); }
+.brewin-pva-diff { color: var(--text-muted); }
+.brewin-pva-line.is-over .brewin-pva-diff { color: var(--color-orange); }
+.brewin-pva-line .brewin-pva-track { grid-column: 1; margin: 0; }
+.brewin-pva-open { grid-column: 2; grid-row: 1 / span 2; min-width: 44px; min-height: 44px; }
+
+/* Today's ⏰ Timed: one of the Planner's own events, with ▶ to time it. The name is what opens the note. */
+.brewin-agenda-row.is-timeable { cursor: default; align-items: center; }
+.brewin-agenda-row.is-timeable .brewin-agenda-title { cursor: pointer; }
+.brewin-agenda-row.is-timeable .brewin-quick-focus { margin-left: auto; flex: 0 0 auto; }
+.brewin-agenda-row.is-timing { background: color-mix(in srgb, var(--interactive-accent) 10%, transparent); }
+.brewin-meta-spent.is-over { color: var(--color-orange); }
+
+/* The project page's ▶ Focus chip while its clock runs. */
+.brewin-proj-status.brewin-proj-focus.is-timing { color: var(--text-on-accent); background-color: var(--interactive-accent); }
+
+/* The ⏱ layer on the calendar: sessions read from the time logs — dashed, so they read as "worked", not "booked". */
+.brewin-chip-item.kind-session,
+.brewin-tg-event.kind-session { border-left-style: dashed; opacity: 0.85; }
+.brewin-chip-item.kind-session.done,
+.brewin-tg-event.kind-session.done { text-decoration: none; }
+
+/* The project's time chart: its tasks' estimates as a dashed level, logged time orange once past the plan. */
+.brewin-chart .brewin-chart-estimate { stroke: var(--text-faint); stroke-width: 1; stroke-dasharray: 5 4; }
+.brewin-chart .brewin-chart-done.is-over { stroke: var(--color-orange); }
+
+/* The ⏱ Time view inside the dashboard: the report's own padding is the dashboard's. */
+.brewin-time-dash.brewin-time { padding: 0; overflow: visible; }

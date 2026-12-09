@@ -1,5 +1,6 @@
 // The Projects view as a timeline: each active or waiting project a bar from the day it started to
-// its deadline, its dated steps and task notes as marks along it (a multi-day task as a thin bar),
+// its deadline, its dated steps and task notes as marks along it (a multi-day task as a thin bar,
+// a milestone as a diamond),
 // with a line for today and the months across the top. Pure, no Obsidian imports.
 
 import { dayDelta, shiftISO } from "./dates";
@@ -11,7 +12,7 @@ export interface TimelineInput {
   started: string | null;
   due: string | null;
   /** Its dated work: steps and task notes on their do-date (else deadline); a multi-day task to its end. */
-  items: { key: string; label: string; date: string; end?: string | null; kind: "step" | "task" }[];
+  items: { key: string; label: string; date: string; end?: string | null; kind: "step" | "task" | "milestone" }[];
 }
 
 export interface TimelineRow {
@@ -20,7 +21,7 @@ export interface TimelineRow {
   status: string | null;
   /** Day indexes, inclusive. Null when it has neither a start nor a deadline. An open side has no date. */
   bar: { from: number; to: number; openStart: boolean; openEnd: boolean; overdue: boolean } | null;
-  marks: { key: string; label: string; kind: "step" | "task"; date: string; at: number; to: number; overdue: boolean }[];
+  marks: { key: string; label: string; kind: "step" | "task" | "milestone"; date: string; at: number; to: number; overdue: boolean }[];
 }
 
 export interface Timeline {
@@ -66,7 +67,7 @@ export function buildTimeline(projects: TimelineInput[], today: string): Timelin
       bar = { from: Math.min(from, to), to: Math.max(from, to), openStart: !p.started, openEnd: !p.due, overdue: !!p.due && p.due < today && p.status === "active" };
     }
     const marks = p.items
-      .map((i) => ({ key: i.key, label: i.label, kind: i.kind, date: i.date, at: at(i.date), to: i.end && i.end > i.date ? at(i.end) : at(i.date), overdue: (i.end ?? i.date) < today }))
+      .map((i) => ({ key: i.key, label: i.label, kind: i.kind, date: i.date, at: at(i.date), to: i.end && i.end > i.date ? at(i.end) : at(i.date), overdue: i.kind !== "milestone" && (i.end ?? i.date) < today }))
       .sort((a, b) => a.at - b.at);
     return { path: p.path, name: p.name, status: p.status, bar, marks };
   });

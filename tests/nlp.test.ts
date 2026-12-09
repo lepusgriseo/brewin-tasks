@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { parseCapture } from "../src/nlp.ts";
+import { matchProject, parseCapture } from "../src/nlp.ts";
 
 // Friday 31 July 2026, fixed so nothing depends on the wall clock.
 const NOW = new Date(Date.UTC(2026, 6, 31));
@@ -206,4 +206,30 @@ test("a whole realistic line lands every field", () => {
   assert.equal(r.startTime, "19:00");
   assert.equal(r.estimate, 10);
   assert.deepEqual(r.contexts, ["home"]);
+});
+
+test("+Project: one word, hyphenated or quoted; matched against the projects there are", () => {
+  const now = new Date("2026-12-09T10:00:00Z");
+  const projects = [{ name: "Shed" }, { name: "Shed roof" }, { name: "Brewin Planner Plugin" }, { name: "Brewin Habits plugin" }];
+  const a = parseCapture("Felt the roof +shed tomorrow @home", now, { projects });
+  assert.equal(a.title, "Felt the roof");
+  assert.equal(a.project, "Shed");
+  assert.equal(a.date, "2026-12-10");
+  assert.equal(parseCapture('Write tests +"Brewin Planner" ~30m', now, { projects }).project, "Brewin Planner Plugin");
+  assert.equal(parseCapture("Write tests +brewin-planner", now, { projects }).project, "Brewin Planner Plugin");
+  // Names none, or several: left in the title.
+  const none = parseCapture("Buy +1 cable", now, { projects });
+  assert.equal(none.project, null);
+  assert.equal(none.title, "Buy +1 cable");
+  assert.equal(parseCapture("Plan +brewin", now, { projects }).title, "Plan +brewin");
+  // A plus inside a word is not a sigil.
+  assert.equal(parseCapture("C++ notes", now, { projects }).project, null);
+});
+
+test("matchProject: exact, then starts-with, then whole word; ambiguity reported", () => {
+  const P = [{ name: "Shed" }, { name: "Shed roof" }, { name: "Garden path" }];
+  assert.equal(matchProject("SHED", P).project?.name, "Shed");
+  assert.equal(matchProject("path", P).project?.name, "Garden path");
+  assert.equal(matchProject("sh", P).ambiguous.length, 2);
+  assert.equal(matchProject("", P).project, null);
 });

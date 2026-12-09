@@ -1,4 +1,5 @@
-// A task's focus window: its clock, start / pause / done, the time logged against the estimate, and
+// A task's, event's or project's focus window: its clock, start / pause (/ done, for a task), the time
+// logged against what was planned (estimate, booked length, budget), and
 // every session (editable, and time can be added by hand). Closing it while its clock runs asks
 // first — the point is to stay on the task — but leaving never stops the clock: the floating timer
 // (floatingTimer.ts) takes over and brings this window back.
@@ -12,6 +13,7 @@ import { todayISO } from "./dates";
 import { clockText, minutesInRange, minutesText, parseManualSession, pomodoroPhase, TimeSession, totalMinutes } from "./timeTrack";
 import { relativeDay } from "./status";
 import type { Task } from "./types";
+import { planLine, projectEstimates, projectMinutes, Trackable } from "./tracking";
 import { pressable, restoreFocus, saveFocus } from "./a11y";
 import { runAsync } from "./runAsync";
 
@@ -89,7 +91,7 @@ export class FocusModal extends Modal {
   }
 
   private title(): string {
-    return this.plugin.store.getByPath(this.path)?.title ?? this.path.split("/").pop()!.replace(/\.md$/, "");
+    return this.plugin.trackable(this.path)?.title ?? this.path.split("/").pop()!.replace(/\.md$/, "");
   }
 
   private paintClock(): void {
@@ -105,39 +107,41 @@ export class FocusModal extends Modal {
   }
 
   private render(): void {
-    const task = this.plugin.store.getByPath(this.path);
+    const item = this.plugin.trackable(this.path);
     const { contentEl } = this;
     // This redraws every minute while timing, and on Start and Pause: keep the keyboard on its button.
     const focus = saveFocus(contentEl);
     contentEl.empty();
-    this.draw(task);
+    this.draw(item, this.plugin.store.getByPath(this.path));
     restoreFocus(contentEl, focus);
   }
 
-  private draw(task: Task | null): void {
+  private draw(item: Trackable | null, task: Task | null): void {
     const { contentEl } = this;
-    if (!task) {
-      contentEl.createEl("p", { text: "This task's note has gone — it was deleted or renamed." });
+    if (!item) {
+      contentEl.createEl("p", { text: "This note has gone — it was deleted or renamed." });
       return;
     }
     const timer = this.plugin.timer;
     const mine = timer.isRunning(this.path);
     const today = todayISO();
-    const log: TimeSession[] = task.timeLog ?? [];
+    const log: TimeSession[] = [...item.log];
 
     const root = contentEl.createDiv({ cls: "brewin-focus" });
     root.createDiv({ cls: "brewin-focus-kicker", text: mine ? "⏱ Focus · timing" : "⏱ Focus" });
     // A heading, read as the task's name; the name inside it opens the note.
     const title = root.createEl("h2", { cls: "brewin-focus-title" });
-    const name = pressable(title.createSpan({ text: task.title, attr: { title: "Open the task's note", "data-focus": "title" } }));
+    const name = pressable(title.createSpan({ text: item.title, attr: { title: "Open its note", "data-focus": "title" } }));
     name.addEventListener("click", () => this.openNote());
 
-    const meta = [
-      task.scheduled ? `📅 ${relativeDay(task.scheduled, today)}` : "",
-      task.due ? `🚩 due ${relativeDay(task.due, today)}` : "",
-      task.flag ? `${task.flag.icon} ${task.flag.label}` : "",
-      task.status === "done" ? "✓ done" : "",
-    ].filter(Boolean);
+    const meta = task
+      ? [
+          task.scheduled ? `📅 ${relativeDay(task.scheduled, today)}` : "",
+          task.due ? `🚩 due ${relativeDay(task.due, today)}` : "",
+          task.flag ? `${task.flag.icon} ${task.flag.label}` : "",
+          task.status === "done" ? "✓ done" : "",
+        ].filter(Boolean)
+      : this.metaOf(item, today);
     if (meta.length) root.createDiv({ cls: "brewin-focus-meta", text: meta.join(" · ") });
 
     this.clockEl = root.createDiv({ cls: "brewin-focus-clock" });
@@ -154,12 +158,12 @@ export class FocusModal extends Modal {
     if (mine) {
       this.button(actions, "⏸ Pause", "mod-cta", async () => {
         const min = await timer.pause();
-        new Notice(min ? `${minutesText(min)} logged on “${task.title}”.` : "Under half a minute — not logged.");
+        new Notice(min ? `${minutesText(min)} logged on “${item.title}”.` : "Under half a minute — not logged.");
       });
     } else {
-      this.button(actions, log.length ? "▶ Resume" : "▶ Start", "mod-cta", () => timer.start(task));
+      this.button(actions, log.length ? "▶ Resume" : "▶ Start", "mod-cta", () => timer.start(this.path));
     }
-    if (task.status !== "done") {
+    if (task && task.status !== "done") {
       this.button(actions, "✓ Done", "", async () => {
         const refused = await timer.finish(task);
         if (refused) {
@@ -172,7 +176,7 @@ export class FocusModal extends Modal {
       });
     }
     if (run && !mine) {
-      const other = this.plugin.store.getByPath(run.path)?.title ?? "another task";
+      const other = this.plugin.trackable(run.path)?.title ?? "something else";
       root.createDiv({ cls: "brewin-focus-note", text: `“${other}” is being timed. Starting here pauses it and logs its time.` });
     }
 
@@ -194,19 +198,24 @@ export class FocusModal extends Modal {
     stat("today", minutesInRange(log, today, today) + running);
     stat("this week", minutesInRange(log, weekStart, today) + running);
     stat("total", total);
-    if (task.estimate) {
-      const share = total / task.estimate;
-      const est = root.createDiv({ cls: "brewin-focus-estimate" + (share > 1 ? " is-over" : "") });
-      const bar = est.createDiv({ cls: "brewin-focus-bar" });
-      bar.createDiv({ cls: "brewin-focus-bar-fill" }).style.width = `${Math.min(100, Math.round(share * 100))}%`;
-      est.createDiv({
-        cls: "brewin-focus-estimate-text",
-        text:
-          share > 1
-            ? `${minutesText(total)} of an estimated ${formatEstimate(task.estimate)} — ${minutesText(total - task.estimate)} over`
-            : `${minutesText(total)} of an estimated ${formatEstimate(task.estimate)} (${Math.round(share * 100)}%)`,
-      });
+    // Planned against actual: a task's estimate, an event's booked length (today's occurrence, for a
+    // repeating one), a project's budget — else its tasks' estimates — against everything logged on it.
+    const all = this.plugin.trackables();
+    let planned = item.planned;
+    let actual = total;
+    let noun = item.kind === "task" ? "estimated" : item.kind === "event" ? "booked" : "budgeted";
+    if (item.kind === "event" && item.repeats) actual = minutesInRange(log, today, today) + running;
+    if (item.kind === "project") {
+      const est = projectEstimates(item, all);
+      if (!planned && est) {
+        planned = est;
+        noun = "estimated for its tasks";
+      }
+      actual = projectMinutes(item, all, "0000-01-01", "9999-12-31") + running;
     }
+    const line = planLine(planned, actual, (m) => (m >= 60 && m % 60 === 0 ? formatEstimate(m) : minutesText(m)), noun);
+    if (line.share != null || item.kind !== "task") this.planBar(root, line);
+    if (item.kind === "project" && actual !== total) root.createDiv({ cls: "brewin-focus-note", text: `Includes ${minutesText(actual - total)} logged on its tasks.` });
 
     // The sessions, newest first.
     const sessions = root.createDiv({ cls: "brewin-focus-sessions" });
@@ -238,6 +247,30 @@ export class FocusModal extends Modal {
 
     const foot = root.createDiv({ cls: "brewin-focus-foot" });
     this.button(foot, "Open note", "", () => this.openNote());
+  }
+
+  /** What an event or project is, under its name: when it's booked, or its budget and tasks. */
+  private metaOf(item: Trackable, today: string): string[] {
+    if (item.kind === "event") {
+      const ev = this.plugin.events.getByPath(item.path);
+      if (!ev) return [];
+      const when = ev.recurrence ? "🔁 repeats" : `📅 ${relativeDay(ev.date, today)}`;
+      return [when, ev.startTime && ev.endTime ? `booked ${ev.startTime}–${ev.endTime}` : "all day", ev.originalCategory];
+    }
+    const all = this.plugin.trackables();
+    const est = projectEstimates(item, all);
+    return ["📁 project", item.planned ? `budget ${formatEstimate(item.planned)}` : "no budget", est ? `tasks ${formatEstimate(est)}` : ""].filter(Boolean);
+  }
+
+  /** The planned-against-actual bar and its words. */
+  private planBar(root: HTMLElement, line: { share: number | null; text: string }): void {
+    const over = (line.share ?? 0) > 1;
+    const est = root.createDiv({ cls: "brewin-focus-estimate" + (over ? " is-over" : "") });
+    if (line.share != null) {
+      const bar = est.createDiv({ cls: "brewin-focus-bar" });
+      bar.createDiv({ cls: "brewin-focus-bar-fill" }).setCssStyles({ width: `${Math.min(100, Math.round(line.share * 100))}%` });
+    }
+    est.createDiv({ cls: "brewin-focus-estimate-text", text: line.text });
   }
 
   private button(parent: HTMLElement, text: string, cls: string, run: () => unknown): HTMLButtonElement {
@@ -299,7 +332,7 @@ export class FocusModal extends Modal {
     new ConfirmModal(this.app, {
       title: "Delete this session?",
       danger: true,
-      body: `${s.day === todayISO() ? "Today" : dayLabel(s.day)}, ${hm(s.start)}–${hm(s.end)} (${minutesText(s.minutes)})${this.plugin.settings.timerToCalendar ? ", and its calendar event" : ""}.`,
+      body: `${s.day === todayISO() ? "Today" : dayLabel(s.day)}, ${hm(s.start)}–${hm(s.end)} (${minutesText(s.minutes)}).`,
       cta: "Delete",
       onConfirm: () => void this.plugin.timer.deleteSession(this.path, s.raw),
     }).open();

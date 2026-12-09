@@ -58,8 +58,8 @@ test("trackedInRange: per task, most first, tasks without time left out", () => 
     { path: "c.md", title: "C" },
   ];
   assert.deepEqual(trackedInRange(tasks, "2026-10-26", "2026-10-26"), [
-    { path: "b.md", title: "B", minutes: 60 },
-    { path: "a.md", title: "A", minutes: 30 },
+    { path: "b.md", title: "B", minutes: 60, kind: "task" },
+    { path: "a.md", title: "A", minutes: 30, kind: "task" },
   ]);
 });
 

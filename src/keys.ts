@@ -4,7 +4,7 @@
 
 export type DashKeyAction =
   | { kind: "move"; by: 1 | -1 }
-  | { kind: "row"; act: "tick" | "edit" | "schedule" | "due" | "postpone" | "top" | "delete" }
+  | { kind: "row"; act: "tick" | "edit" | "schedule" | "due" | "postpone" | "top" | "focus" | "delete" }
   | { kind: "new" }
   | { kind: "search" }
   | { kind: "view"; index: number }
@@ -28,12 +28,20 @@ export const DASH_KEYS: [string, string][] = [
   ["d", "give it a deadline"],
   ["p", "postpone it"],
   ["t", "one of today's top 3"],
+  ["f", "start the focus timer on it"],
   ["Delete", "delete it"],
   ["n", "new task"],
   ["/", "search (? there for its filters)"],
   ["1 – 9", "the menu's views, in order"],
   ["Ctrl/⌘ Z", "undo"],
   ["?", "these keys"],
+];
+
+/** A project's own page or tab adds these: the keys with no task chosen act on the project. */
+export const PROJECT_KEYS: [string, string][] = [
+  ["n", "new task in this project"],
+  ["e", "edit the project (with no task chosen)"],
+  ["f", "focus on its first task (with no task chosen)"],
 ];
 
 export const CAL_KEYS: [string, string][] = [
@@ -47,7 +55,7 @@ export const CAL_KEYS: [string, string][] = [
 
 /** The keys each view registers on its Scope — exact modifiers, so Obsidian's own hotkeys still work. */
 export const DASH_BINDINGS: [("Mod" | "Shift")[], string][] = [
-  ...["j", "k", "ArrowDown", "ArrowUp", "x", "e", "s", "d", "p", "t", "Delete", "n", "/", "?", "1", "2", "3", "4", "5", "6", "7", "8", "9"].map((k): [[], string] => [[], k]),
+  ...["j", "k", "ArrowDown", "ArrowUp", "x", "e", "s", "d", "p", "t", "f", "Delete", "n", "/", "?", "1", "2", "3", "4", "5", "6", "7", "8", "9"].map((k): [[], string] => [[], k]),
   [["Shift"], "?"],
   [["Mod"], "z"],
 ];
@@ -83,6 +91,7 @@ export function dashKey(e: KeyLike): DashKeyAction | null {
     case "d": return row("due");
     case "p": return row("postpone");
     case "t": return row("top");
+    case "f": return row("focus");
     case "Delete": return row("delete");
     case "n": return { kind: "new" };
     case "/": return { kind: "search" };

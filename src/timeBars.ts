@@ -117,3 +117,61 @@ export function renderColumns(parent: HTMLElement, cols: { label: string; value:
     col.createDiv({ cls: "brewin-trend-label", text: c.label });
   }
 }
+
+/**
+ * Planned against actual, one row each: the name and figures, then two bars on one scale — the plan
+ * (muted) and what was logged (accent, red past the plan). The words carry it; the bars only show it.
+ */
+export function renderPlanBars(
+  parent: HTMLElement,
+  rows: { label: string; planned: number; actual: number; text: string; aria?: string; color?: string; onClick?: () => void }[]
+): void {
+  const max = Math.max(...rows.map((r) => Math.max(r.planned, r.actual)), 1);
+  for (const r of rows) {
+    const over = r.planned > 0 && r.actual > r.planned;
+    const row = parent.createDiv({ cls: "brewin-tb-row brewin-pva-row" + (over ? " is-over" : "") });
+    row.setAttr("aria-label", r.aria ?? `${r.label}: ${r.text}${over ? ", over plan" : ""}`);
+    if (r.onClick) {
+      row.addClass("is-link");
+      row.setAttr("role", "button");
+      row.setAttr("tabindex", "0");
+      row.addEventListener("click", r.onClick);
+      row.addEventListener("keydown", (e) => {
+        if (e.key === "Enter" || e.key === " ") {
+          e.preventDefault();
+          r.onClick?.();
+        }
+      });
+    }
+    const head = row.createDiv({ cls: "brewin-tb-head" });
+    if (r.color) head.createSpan({ cls: "brewin-tb-swatch" }).setCssStyles({ background: r.color });
+    head.createSpan({ cls: "brewin-tb-cat", text: r.label });
+    head.createSpan({ cls: "brewin-tb-val", text: r.text });
+    const pct = (v: number) => `${v ? Math.max(2, (v / max) * 100) : 0}%`;
+    if (r.planned > 0) row.createDiv({ cls: "brewin-pva-track" }).createDiv({ cls: "brewin-pva-fill is-plan" }).setCssStyles({ width: pct(r.planned) });
+    row.createDiv({ cls: "brewin-pva-track" }).createDiv({ cls: "brewin-pva-fill is-actual" }).setCssStyles({ width: pct(r.actual) });
+  }
+}
+
+/**
+ * One line for a task's or event's window: "Planned 45m · actual 1h 10m — 25m over", a small bar, and
+ * ⏱ to its focus window. `fmt` formats minutes; `onOpen` is left out where there's no focus timer.
+ */
+export function renderPlanLine(parent: HTMLElement, o: { planned: number | null; actual: number; plannedWord: string; actualWord: string; fmt: (m: number) => string; onOpen?: () => void }): void {
+  const line = parent.createDiv({ cls: "brewin-pva-line" });
+  const over = !!o.planned && o.actual > o.planned;
+  if (over) line.addClass("is-over");
+  const words = line.createDiv({ cls: "brewin-pva-words" });
+  const bits = [o.planned ? `${o.plannedWord} ${o.fmt(o.planned)}` : `Nothing ${o.plannedWord.toLowerCase()}`, `${o.actualWord} ${o.actual ? o.fmt(o.actual) : "none yet"}`];
+  words.createSpan({ text: bits.join(" · ") });
+  if (o.planned && o.actual) words.createSpan({ cls: "brewin-pva-diff", text: over ? ` — ${o.fmt(o.actual - o.planned)} over` : ` (${Math.round((o.actual / o.planned) * 100)}%)` });
+  if (o.planned) {
+    const pct = Math.min(100, Math.round((o.actual / o.planned) * 100));
+    line.createDiv({ cls: "brewin-pva-track" }).createDiv({ cls: "brewin-pva-fill is-actual" }).setCssStyles({ width: `${pct}%` });
+  }
+  if (o.onOpen) {
+    const b = line.createEl("button", { cls: "brewin-pva-open", text: "⏱" });
+    b.setAttr("aria-label", "Open its focus window — the clock and every session");
+    b.addEventListener("click", o.onOpen);
+  }
+}

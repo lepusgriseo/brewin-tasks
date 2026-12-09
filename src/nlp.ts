@@ -33,6 +33,8 @@ export interface ParsedCapture {
   priority: Priority | null;
   contexts: string[];
   estimate: number | null;
+  /** `+Shed` or `+"Brewin Planner"`: the project as typed (hyphens and underscores read as spaces), matched by `matchProject`. */
+  project: string | null;
   /** What was recognised, for the preview. */
   matched: { text: string; label: string }[];
 }
@@ -91,7 +93,7 @@ interface Cut {
 /**
  * Parse one line. `now` is injectable so tests don't depend on the wall clock.
  */
-export function parseCapture(input: string, now: Date = new Date()): ParsedCapture {
+export function parseCapture(input: string, now: Date = new Date(), known?: { projects?: readonly { name: string }[] }): ParsedCapture {
   const today = atUTC(now);
   const out: ParsedCapture = {
     title: "",
@@ -104,6 +106,7 @@ export function parseCapture(input: string, now: Date = new Date()): ParsedCaptu
     priority: null,
     contexts: [],
     estimate: null,
+    project: null,
     matched: [],
   };
 
@@ -143,6 +146,15 @@ export function parseCapture(input: string, now: Date = new Date()): ParsedCaptu
   scan(/(^|\s)@([\w-]+)/g, (m) => {
     out.contexts.push(m[2]);
     return `@${m[2]}`;
+  });
+  scan(/(^|\s)\+(?:"([^"]+)"|([A-Za-z\d][\w-]*))/g, (m) => {
+    const typed = (m[2] ?? m[3]).replace(/[-_]+/g, " ").trim();
+    if (!typed || out.project) return null;
+    // Given the projects there are, a `+word` that names none of them (or several) stays in the title.
+    const name = known?.projects ? matchProject(typed, known.projects).project?.name : typed;
+    if (!name) return null;
+    out.project = name;
+    return `+${name}`;
   });
   scan(/(^|\s)!(high|med|medium|normal|low|!|[123])(?![\w])/gi, (m) => {
     const v = m[2].toLowerCase();
@@ -345,6 +357,27 @@ export function parseCapture(input: string, now: Date = new Date()): ParsedCaptu
 
   out.matched = cuts.map((c) => ({ text: c.text, label: c.label }));
   return out;
+}
+
+/**
+ * The project a `+word` names: an exact name first (case and punctuation aside), else the one project
+ * whose name starts with it, else the one that has it as a whole word. Two or more = null (say so).
+ */
+export function matchProject<T extends { name: string }>(typed: string, projects: readonly T[]): { project: T | null; ambiguous: T[] } {
+  const norm = (s: string) => s.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
+  const want = norm(typed);
+  if (!want) return { project: null, ambiguous: [] };
+  const tiers = [
+    (n: string) => n === want,
+    (n: string) => n.startsWith(want + " ") || n.startsWith(want),
+    (n: string) => ` ${n} `.includes(` ${want} `),
+  ];
+  for (const tier of tiers) {
+    const hits = projects.filter((p) => tier(norm(p.name)));
+    if (hits.length === 1) return { project: hits[0], ambiguous: [] };
+    if (hits.length > 1) return { project: null, ambiguous: hits };
+  }
+  return { project: null, ambiguous: [] };
 }
 
 /** One-line summary of what was understood, for the capture preview. */

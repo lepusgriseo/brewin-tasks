@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { dayClose, dayPlan, toggleTop, TOP_LIMIT } from "../src/planDay.ts";
+import { dayClose, dayPlan, projectToPlan, toggleTop, TOP_LIMIT } from "../src/planDay.ts";
 import { CalendarItem, Task } from "../src/types.ts";
 
 const TODAY = "2026-10-27";
@@ -63,4 +63,19 @@ test("toggleTop stars up to three open tasks, unstars, and refuses a fourth", ()
   assert.equal(toggleTop([...starred, other], starred[0], TODAY), null); // unstar
   const twoDone = [{ ...starred[0], status: "done" as const }, starred[1], starred[2], other];
   assert.equal(toggleTop(twoDone, other, TODAY), TODAY); // a done one doesn't hold a place
+});
+
+test("projectToPlan: a project's open, undated, one-off task notes, soonest deadline first", () => {
+  const P = "03_Projects/Shed.md";
+  const tasks = [
+    task({ title: "B later", projectPath: P }),
+    task({ title: "A deadline", projectPath: P, due: "2026-11-02" }),
+    task({ title: "Already on a day", projectPath: P, scheduled: TODAY }),
+    task({ title: "Done", projectPath: P, status: "done" }),
+    task({ title: "Someday", projectPath: P, status: "someday" }),
+    task({ title: "Repeats", projectPath: P, recurrence: "FREQ=WEEKLY" }),
+    task({ title: "Other project", projectPath: "03_Projects/Other.md" }),
+    task({ title: "A no deadline", projectPath: P }),
+  ];
+  assert.deepEqual(projectToPlan(tasks, P).map((t) => t.title), ["A deadline", "A no deadline", "B later"]);
 });

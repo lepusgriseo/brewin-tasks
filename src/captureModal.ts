@@ -5,6 +5,8 @@ import { Priority, Status, Task, TaskSlot } from "./types";
 import { BUILTIN_STATUSES, flagRefusal, flagText, StatusFlag } from "./statusFlags";
 import { AttrValue, linkName, parseAttrInput, readAttr, TaskAttribute } from "./attributes";
 import { AttributeModal } from "./attributeModal";
+import { renderPlanLine } from "./timeBars";
+import { minutesText, totalMinutes } from "./timeTrack";
 import { featureOn } from "./settings";
 import { TripSuggestModal } from "./tripSuggestModal";
 import { TaskStore } from "./taskStore";
@@ -55,6 +57,8 @@ export class CaptureModal extends Modal {
   private estimate: number | null = null;
   /** True while the modal is redrawing itself, to stop blur handlers re-entering. */
   private rerendering = false;
+  /** The one ＋'s Task · Event · Project switch, when the opener offers it. */
+  private switchTo?: { go: (kind: "event" | "project", title: string) => void; projects: boolean };
   /** The template library, when one was handed in — drives the picker at the top. */
   private templateLib: TemplateStore | null = null;
   /** The template this task is being created from, if any. */
@@ -174,7 +178,27 @@ export class CaptureModal extends Modal {
   onOpen(): void {
     this.modalEl.addClass("brewin-capture-modal");
     const { contentEl } = this;
-    contentEl.createEl("h3", { text: this.existing ? "Edit task" : "New task" });
+    const sw = !this.existing ? this.switchTo : undefined;
+    if (sw) {
+      // One ＋ for everything: a segmented switch in place of the heading.
+      const seg = contentEl.createDiv({ cls: "brewin-view-seg brewin-capture-kind", attr: { role: "group", "aria-label": "What to add" } });
+      const kinds: { id: "task" | "event" | "project"; label: string }[] = [
+        { id: "task", label: "Task" },
+        { id: "event", label: "Event" },
+        ...(sw.projects ? [{ id: "project" as const, label: "Project" }] : []),
+      ];
+      for (const k of kinds) {
+        const b = seg.createEl("button", { text: k.label, cls: k.id === "task" ? "active" : "" });
+        b.setAttr("aria-pressed", String(k.id === "task"));
+        if (k.id === "task") continue;
+        const kind = k.id;
+        b.addEventListener("click", () => {
+          const typed = (contentEl.querySelector<HTMLInputElement>(".brewin-capture-title")?.value ?? this.title).trim();
+          this.close();
+          sw.go(kind, typed);
+        });
+      }
+    } else contentEl.createEl("h3", { text: this.existing ? "Edit task" : "New task" });
     this.renderTemplatePicker(contentEl);
 
     // Title
@@ -201,7 +225,8 @@ export class CaptureModal extends Modal {
       // Emptying contentEl during a rerender fires blur on the old input; without this the
       // rerender would re-enter applyNL and loop.
       if (this.rerendering) return;
-      const parsed = parseCapture(titleInput.value);
+      const projectList = featureOn(this.settings, "projects") ? new ProjectTaskSource(this.app, this.settings).listProjects(true) : [];
+      const parsed = parseCapture(titleInput.value, new Date(), { projects: projectList });
       if (!parsed.matched.length) {
         nlHint.empty();
         this.title = titleInput.value;
@@ -232,6 +257,11 @@ export class CaptureModal extends Modal {
       if (parsed.estimate != null) this.estimate = parsed.estimate;
       if (parsed.contexts.length) {
         this.contexts = [...new Set([...this.contexts, ...parsed.contexts])];
+      }
+      const picked = parsed.project ? projectList.find((p) => p.name === parsed.project) : null;
+      if (picked) {
+        this.project = new ProjectTaskSource(this.app, this.settings).linkTo(picked.path);
+        this.projectTitle = picked.name;
       }
       nlHint.empty();
       this.rerender();
@@ -901,6 +931,19 @@ export class CaptureModal extends Modal {
       paint(on);
     });
 
+    // Planned against actual: the estimate against the time logged on it.
+    if (this.existing && featureOn(this.settings, "focus") && (this.existing.estimate || this.existing.timeLog?.length)) {
+      const ex = this.existing;
+      renderPlanLine(contentEl, {
+        planned: ex.estimate,
+        actual: totalMinutes(ex.timeLog ?? []),
+        plannedWord: "Estimated",
+        actualWord: "actual",
+        fmt: (m) => minutesText(m),
+        onOpen: CaptureModal.openFocus ? () => CaptureModal.openFocus?.(ex.path) : undefined,
+      });
+    }
+
     // Buttons
     const btns = contentEl.createDiv({ cls: "brewin-capture-buttons" });
     if (this.existing) {
@@ -956,6 +999,15 @@ export class CaptureModal extends Modal {
       this.projectTitle = p.project.name;
     }
     if (p.contexts?.length) this.contexts = [...new Set([...this.contexts, ...p.contexts])];
+    return this;
+  }
+
+  /**
+   * Task · Event · Project at the top of a new task's window: the one ＋. Picking Event or Project
+   * closes this window and hands what was typed to `go`. Chainable.
+   */
+  withSwitch(go: (kind: "event" | "project", title: string) => void, projects = true): this {
+    this.switchTo = { go, projects };
     return this;
   }
 

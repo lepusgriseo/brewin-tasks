@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { burnUp, durationDays, forecast, progressOf, readSteps, timeByWeek, weekOf, weeklyCounts } from "../src/projectStats.ts";
+import { burnUp, explainForecast, durationDays, forecast, progressOf, readSteps, timeByWeek, weekOf, weeklyCounts } from "../src/projectStats.ts";
 
 const TODAY = "2026-12-05"; // a Saturday
 
@@ -66,4 +66,33 @@ test("burn-up: a project begun this week still spans four weeks", () => {
   const b = burnUp({ steps: { open: 3, done: ["2026-12-04"] }, tasks: [] }, { started: "2026-12-01", due: null, today: "2026-12-05" });
   assert.deepEqual(b.weeks.map((x) => x.week), ["2026-11-30", "2026-12-07", "2026-12-14", "2026-12-21"]);
   assert.equal(b.now, 0);
+});
+
+test("explainForecast: the pace, what's left, the finish and the deadline, in words", () => {
+  const T = "2026-12-09";
+  const w = (done: (string | null)[], open: number) => ({ steps: { open, done }, tasks: [] });
+  const atRisk = w(["2026-11-20", "2026-12-01"], 6);
+  const o = { today: T, due: "2026-12-31", started: "2026-11-01" };
+  const f = forecast(atRisk, o);
+  assert.equal(f.outlook, "at-risk");
+  assert.deepEqual(explainForecast(atRisk, o, f, (d) => d), [
+    "2 of 8 done, 6 steps and tasks left.",
+    "2 things done in the last 4 weeks (since 2026-11-12), so the pace is 0.5 a week.",
+    "At that pace the 6 left take about 12 weeks: done around 2027-03-03.",
+    "The deadline is 2026-12-31: 62 days short.",
+    "To make it: about 1.9 a week from now on.",
+  ]);
+  const stalled = w(["2026-10-01"], 3);
+  const so = { today: T, due: null, started: "2026-09-01" };
+  assert.deepEqual(explainForecast(stalled, so, forecast(stalled, so), (d) => d).slice(1), [
+    "Nothing done in the last 4 weeks, so there is no pace to forecast from.",
+    "The last thing done was on 2026-10-01, 69 days ago.",
+    "There is no deadline to measure against.",
+  ]);
+  const late = w(["2026-12-01", null], 1);
+  const lo = { today: T, due: "2026-12-05", started: "2026-11-01" };
+  const lines = explainForecast(late, lo, forecast(late, lo), (d) => d);
+  assert.ok(lines.includes("At that pace the last one takes about 4 weeks: done around 2027-01-06."));
+  assert.ok(lines.includes("The deadline, 2026-12-05, passed 4 days ago."));
+  assert.ok(lines.includes("1 item was ticked without a date: it counts as done, but not toward the pace."));
 });

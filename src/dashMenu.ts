@@ -78,6 +78,7 @@ export function viewCounts(tasks: Task[], today: string): Record<DashView, numbe
     review: null,
     all: tasks.filter(isOpen).length,
     birthdays: null,
+    time: null,
   };
 }
 

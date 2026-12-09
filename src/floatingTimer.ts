@@ -26,7 +26,7 @@ export class FloatingTimer {
     const show = !!run && this.plugin.settings.timerFloating && this.plugin.settings.features?.focus !== false && !FocusModal.current;
     if (!show) return this.remove();
     if (!this.el) this.build();
-    const title = this.plugin.store.getByPath(run.path)?.title ?? run.path.split("/").pop()!.replace(/\.md$/, "");
+    const title = this.plugin.trackable(run.path)?.title ?? run.path.split("/").pop()!.replace(/\.md$/, "");
     if (this.titleEl && this.titleEl.textContent !== title) {
       this.titleEl.setText(title);
       this.el?.setAttr("title", title);

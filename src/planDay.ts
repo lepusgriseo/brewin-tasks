@@ -86,3 +86,14 @@ export function toggleTop(tasks: Task[], task: Task, day: string): string | null
   const starred = tasks.filter((t) => isTop(t, day) && t.status !== "done" && t.path !== task.path).length;
   return starred >= TOP_LIMIT ? undefined : day;
 }
+
+/**
+ * A project's work still to be given a day, for the calendar's "To plan" panel: its open task notes
+ * with no do-date and no clock time (and not a repeating series), soonest deadline first, then by
+ * title. Dragged onto the clock, one becomes a time block.
+ */
+export function projectToPlan(tasks: Task[], projectPath: string): Task[] {
+  return tasks
+    .filter((t) => t.projectPath === projectPath && active(t) && !t.scheduled && !t.startTime && !t.recurrence)
+    .sort((a, b) => (a.due ?? "9999").localeCompare(b.due ?? "9999") || a.title.localeCompare(b.title));
+}

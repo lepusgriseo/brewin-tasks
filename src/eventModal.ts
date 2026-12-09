@@ -1,3 +1,6 @@
+import { renderPlanLine } from "./timeBars";
+import { minutesInRange, minutesText, totalMinutes } from "./timeTrack";
+import { eventMinutes } from "./timeTracking";
 import { App, Modal, Notice, Setting, TFile } from "obsidian";
 import { pickDate } from "./datePicker";
 import { EventStore } from "./eventStore";
@@ -35,6 +38,8 @@ const FREQ_UNIT: Record<CustomFreq, [string, string]> = {
 export class EventModal extends Modal {
   /** Whether "More options" was last left open — remembered for the session. */
   private static moreOpen = false;
+  /** Opens an event's focus window — set by the plugin, which owns the timer. */
+  static openFocus: ((path: string) => void) | null = null;
   private title = "";
   /** True while redrawing, so blur handlers don't re-enter. */
   private rerendering = false;
@@ -224,6 +229,12 @@ export class EventModal extends Modal {
   private parseGap(a: string, b: string): number {
     // whole days b − a, using UTC to avoid DST drift
     return Math.round((Date.parse(b + "T00:00Z") - Date.parse(a + "T00:00Z")) / 86400000);
+  }
+
+  /** A brand-new event's title, carried from the capture window's Event switch. */
+  withTitle(title: string): this {
+    if (!this.existing && title.trim()) this.title = title.trim();
+    return this;
   }
 
   onOpen(): void {
@@ -514,6 +525,23 @@ export class EventModal extends Modal {
       EventModal.moreOpen = on;
       paint(on);
     });
+
+    // Booked against actual: the time logged on it (a repeating event's, on this occurrence's day).
+    if (this.existing && this.settings.features?.focus !== false && EventModal.openFocus) {
+      const ex = this.existing;
+      const booked = eventMinutes(ex);
+      const log = ex.timeLog ?? [];
+      const day = this.occurrenceISO;
+      const actual = ex.recurrence ? minutesInRange(log, day ?? ex.date, day ?? ex.date) : totalMinutes(log);
+      renderPlanLine(contentEl, {
+        planned: booked || null,
+        actual,
+        plannedWord: "Booked",
+        actualWord: ex.recurrence ? "actual that day" : "actual",
+        fmt: (m) => minutesText(m),
+        onOpen: () => EventModal.openFocus?.(ex.path),
+      });
+    }
 
     const btns = contentEl.createDiv({ cls: "brewin-capture-buttons" });
     if (this.existing) {

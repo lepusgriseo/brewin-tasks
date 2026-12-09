@@ -81,7 +81,7 @@ test("rangeBrief: focus-timer time per task, and focus sessions kept out of the 
       item({ title: "Dentist", date: MON }),
     ],
   });
-  assert.deepEqual(b.tracked, [{ path: "Write report", title: "Write report", minutes: 90 }]);
+  assert.deepEqual(b.tracked, [{ path: "Write report", title: "Write report", minutes: 90, kind: "task" }]);
   assert.deepEqual(b.events.map((e) => e.title), ["Dentist"]);
   // Without a focus category nothing is hidden.
   assert.equal(rangeBrief({ from: MON, to: SUN, today: TODAY, tasks: [], items: [item({ category: "Focus", date: MON })] }).events.length, 1);
@@ -101,4 +101,20 @@ test("rangeBrief counts the week's top three: starred on a day in it, and how ma
     ],
   });
   assert.deepEqual(b.top, { starred: 3, done: 2 });
+});
+
+test("rangeBrief: events and projects timed themselves come into tracked, with their kind", async () => {
+  const { parseTimeLog } = await import("../src/timeTrack.ts");
+  const b = rangeBrief({
+    from: "2026-12-07",
+    to: "2026-12-13",
+    today: "2026-12-09",
+    items: [],
+    tasks: [],
+    timed: [
+      { path: "e.md", title: "Standup", timeLog: parseTimeLog(["2026-12-08T09:00/09:20"]), kind: "event" },
+      { path: "p.md", title: "Planner", timeLog: parseTimeLog(["2026-11-01T09:00/10:00"]), kind: "project" },
+    ],
+  });
+  assert.deepEqual(b.tracked, [{ path: "e.md", title: "Standup", minutes: 20, kind: "event" }]);
 });

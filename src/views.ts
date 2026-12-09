@@ -12,7 +12,15 @@ import { isRecurring, taskCoversDay, taskDayIndex, taskLastDay, taskSpanDays } f
 import { CalendarItem, CalendarKind, Task } from "./types";
 import { isActive, isCarried } from "./status";
 
-export type DashView = "today" | "week" | "inbox" | "projects" | "goals" | "attention" | "review" | "all" | "birthdays";
+/**
+ * The first-run "Start here" card: shown on Today while the Planner has nothing in it at all — no
+ * task notes, projects or events — until it is put away.
+ */
+export function showStartHere(o: { tasks: number; projects: number; events: number; hidden: boolean }): boolean {
+  return !o.hidden && o.tasks === 0 && o.projects === 0 && o.events === 0;
+}
+
+export type DashView = "today" | "week" | "inbox" | "projects" | "goals" | "attention" | "review" | "all" | "birthdays" | "time";
 
 export const DASH_VIEWS: { id: DashView; label: string; icon: string }[] = [
   { id: "today", label: "Today", icon: "📅" },
@@ -24,6 +32,7 @@ export const DASH_VIEWS: { id: DashView; label: string; icon: string }[] = [
   { id: "review", label: "Review", icon: "📋" },
   { id: "all", label: "All", icon: "☰" },
   { id: "birthdays", label: "Birthdays", icon: "🎂" },
+  { id: "time", label: "Time", icon: "⏱" },
 ];
 
 /**

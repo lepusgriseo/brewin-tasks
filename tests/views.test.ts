@@ -215,7 +215,7 @@ test("Projects groups by note, biggest backlog first", () => {
 
 // ── Multi-day tasks + repeat endings ─────────────────────────────────────────
 
-import { readRepeatEnd, spanOf, spanLabel } from "../src/views.ts";
+import { readRepeatEnd, showStartHere, spanOf, spanLabel } from "../src/views.ts";
 import { taskCoversDay, taskDayIndex, taskLastDay, taskSpanDays } from "../src/task.ts";
 import { setCount, setUntil, stripEnd, parseRRule, nextAfter } from "../src/rrule.ts";
 import { tasksToItems } from "../src/calendarItem.ts";
@@ -747,4 +747,12 @@ test("formatWeekTaskBlock: an empty week is a single italic line", () => {
     generatedISO: WK_TODAY,
   });
   assert.match(md, /_Nothing tracked for this week\._/);
+});
+
+test("showStartHere: only on a Planner with nothing in it, until hidden", () => {
+  assert.equal(showStartHere({ tasks: 0, projects: 0, events: 0, hidden: false }), true);
+  assert.equal(showStartHere({ tasks: 1, projects: 0, events: 0, hidden: false }), false);
+  assert.equal(showStartHere({ tasks: 0, projects: 1, events: 0, hidden: false }), false);
+  assert.equal(showStartHere({ tasks: 0, projects: 0, events: 2, hidden: false }), false);
+  assert.equal(showStartHere({ tasks: 0, projects: 0, events: 0, hidden: true }), false);
 });

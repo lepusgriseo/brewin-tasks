@@ -176,6 +176,44 @@ export function forecast(w: ProjectWork, o: { today: string; due: string | null;
   return { outlook: finish && finish <= o.due ? "on-track" : "at-risk", pace, finish, remaining };
 }
 
+/**
+ * The reasoning behind an outlook, line by line, for the chip's "why": the recent pace and what it
+ * counts, what's left, the finish that pace gives, and the deadline beside it. `day` formats a date.
+ */
+export function explainForecast(w: ProjectWork, o: { today: string; due: string | null; started: string | null }, f: Forecast, day: (iso: string) => string): string[] {
+  const p = progressOf(w);
+  const { dated, undated } = doneDates(w);
+  const since = shiftISO(o.today, -27) ?? o.today;
+  const recent = dated.filter((d) => d >= since && d <= o.today);
+  const n = (k: number, one: string, many = one + "s") => `${k} ${k === 1 ? one : many}`;
+  const out: string[] = [`${p.done} of ${p.total} done, ${n(f.remaining, "step or task", "steps and tasks")} left.`];
+  if (f.outlook === "finished") return out;
+  out.push(
+    recent.length
+      ? `${n(recent.length, "thing")} done in the last 4 weeks (since ${day(since)}), so the pace is ${f.pace % 1 ? f.pace.toFixed(2).replace(/0$/, "") : f.pace} a week.`
+      : "Nothing done in the last 4 weeks, so there is no pace to forecast from."
+  );
+  if (!recent.length) {
+    const last = dated.filter((d) => d <= o.today).pop();
+    out.push(last ? `The last thing done was on ${day(last)}, ${n(dayNo(o.today) - dayNo(last), "day")} ago.` : "Nothing in it has a completion date yet.");
+    if (f.outlook === "early") out.push(o.started ? `It started on ${day(o.started)}, under two weeks ago, so it's too early to judge.` : "With nothing in it yet, there is nothing to judge.");
+  }
+  if (f.finish) out.push(`At that pace ${f.remaining === 1 ? "the last one takes" : `the ${f.remaining} left take`} about ${n(Math.ceil(f.remaining / f.pace), "week")}: done around ${day(f.finish)}.`);
+  if (o.due) {
+    if (o.due < o.today) out.push(`The deadline, ${day(o.due)}, passed ${n(dayNo(o.today) - dayNo(o.due), "day")} ago.`);
+    else if (f.finish) {
+      const gap = dayNo(o.due) - dayNo(f.finish);
+      out.push(gap >= 0 ? `The deadline is ${day(o.due)}: ${n(gap, "day")} to spare.` : `The deadline is ${day(o.due)}: ${n(-gap, "day")} short.`);
+      if (gap < 0 && f.remaining > 0) {
+        const weeks = Math.max(1, (dayNo(o.due) - dayNo(o.today)) / 7);
+        out.push(`To make it: about ${(f.remaining / weeks).toFixed(1).replace(/\.0$/, "")} a week from now on.`);
+      }
+    } else out.push(`The deadline is ${day(o.due)}.`);
+  } else if (f.outlook !== "early") out.push("There is no deadline to measure against.");
+  if (undated) out.push(undated === 1 ? "1 item was ticked without a date: it counts as done, but not toward the pace." : `${undated} items were ticked without a date: they count as done, but not toward the pace.`);
+  return out;
+}
+
 // ── Across projects ──────────────────────────────────────────────────────────
 
 /** How many things were done in each of the last `weeks` weeks (oldest first). */

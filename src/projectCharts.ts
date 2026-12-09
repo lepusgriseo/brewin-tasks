@@ -3,6 +3,8 @@
 // week, and a sparkline for a project's card. Each says what it shows in words too (a <title> and a
 // line of text), so nothing rests on colour alone.
 
+import type { Milestone } from "./milestones";
+import { weekOf } from "./projectStats";
 import type { BurnUp, Forecast } from "./projectStats";
 
 const W = 320;
@@ -30,10 +32,10 @@ function svgIn(parent: HTMLElement, h: number, title: string, cls: string): SVGS
 
 /**
  * Burn-up: what was done by the end of each week, against all the work there is now (a level line,
- * since earlier scope isn't recorded), the deadline's week, this week, and — dashed — the forecast at
- * the recent pace from now to the finish.
+ * since earlier scope isn't recorded), the deadline's week, this week, the milestones (◆, dotted),
+ * and — dashed — the forecast at the recent pace from now to the finish.
  */
-export function burnUpChart(parent: HTMLElement, b: BurnUp, f: Forecast | null): void {
+export function burnUpChart(parent: HTMLElement, b: BurnUp, f: Forecast | null, milestones: Milestone[] = []): void {
   const H = 150;
   const pad = { l: 26, r: 8, t: 10, b: 20 };
   const n = Math.max(2, b.weeks.length);
@@ -58,6 +60,16 @@ export function burnUpChart(parent: HTMLElement, b: BurnUp, f: Forecast | null):
       svg.createSvg("line", { cls: "brewin-chart-due", attr: { x1: x(at), y1: pad.t, x2: x(at), y2: y(0) } });
       label(svg, ["brewin-chart-label", "brewin-chart-due-label"], "🏁", { x: x(at), y: pad.t + 2, "text-anchor": "middle" });
     }
+  }
+
+  // Milestones: a dotted line and a diamond in the week each falls in, when it is inside the chart.
+  for (const m of milestones) {
+    const at = b.weeks.findIndex((w) => w.week === weekOf(m.date));
+    if (at < 0) continue;
+    svg.createSvg("line", { cls: "brewin-chart-milestone", attr: { x1: x(at), y1: pad.t, x2: x(at), y2: y(0) } });
+    const mark = svg.createSvg("text", { cls: ["brewin-chart-label", "brewin-chart-milestone-label"], attr: { x: x(at), y: pad.t + 2, "text-anchor": "middle" } });
+    mark.textContent = "◆";
+    titled(mark, `${m.label} · ${m.date}`);
   }
 
   // Done so far.
@@ -155,4 +167,41 @@ export function hours(min: number): string {
   const m = Math.round(min);
   if (m < 60) return `${m}m`;
   return m % 60 ? `${Math.floor(m / 60)}h ${m % 60}m` : `${m / 60}h`;
+}
+
+/**
+ * Time logged on a project, running total by week, against its plan: a solid level line for the
+ * budget, a dashed one for its tasks' estimates added up. `hours` labels the axis.
+ */
+export function timeBurnChart(parent: HTMLElement, weeks: readonly string[], cumulative: readonly number[], budget: number | null, estimates: number, hours: (min: number) => string): void {
+  const H = 140;
+  const pad = { l: 34, r: 8, t: 10, b: 20 };
+  const n = Math.max(2, weeks.length);
+  const top = Math.max(60, budget ?? 0, estimates, ...cumulative);
+  const x = (i: number) => pad.l + (i / (n - 1)) * (W - pad.l - pad.r);
+  const y = (v: number) => H - pad.b - (v / top) * (H - pad.t - pad.b);
+  const now = cumulative[cumulative.length - 1] ?? 0;
+  const plan = budget ?? (estimates || null);
+  const title = `Time logged: ${hours(now)}${plan ? ` of ${hours(plan)} ${budget ? "budgeted" : "estimated"}` : ""}`;
+  const svg = svgIn(parent, H, title, "brewin-chart-time");
+  svg.createSvg("line", { cls: "brewin-chart-axis", attr: { x1: pad.l, y1: y(0), x2: W - pad.r, y2: y(0) } });
+  label(svg, "brewin-chart-label", "0", { x: pad.l - 4, y: y(0) + 3, "text-anchor": "end" });
+  if (budget) {
+    svg.createSvg("line", { cls: "brewin-chart-total", attr: { x1: pad.l, y1: y(budget), x2: W - pad.r, y2: y(budget) } });
+    label(svg, "brewin-chart-label", hours(budget), { x: pad.l - 4, y: y(budget) + 3, "text-anchor": "end" });
+  }
+  if (estimates && estimates !== budget) {
+    svg.createSvg("line", { cls: "brewin-chart-estimate", attr: { x1: pad.l, y1: y(estimates), x2: W - pad.r, y2: y(estimates) } });
+    label(svg, "brewin-chart-label", hours(estimates), { x: pad.l - 4, y: y(estimates) + 3, "text-anchor": "end" });
+  }
+  const pts = cumulative.map((v, i) => `${x(i).toFixed(1)},${y(v).toFixed(1)}`);
+  if (pts.length > 1) svg.createSvg("polyline", { cls: plan && now > plan ? ["brewin-chart-done", "is-over"] : ["brewin-chart-done"], attr: { points: pts.join(" ") } });
+  if (pts.length) {
+    const [cx, cy] = pts[pts.length - 1].split(",");
+    svg.createSvg("circle", { cls: "brewin-chart-dot", attr: { cx, cy, r: 3 } });
+  }
+  if (weeks.length) {
+    label(svg, "brewin-chart-label", shortWeek(weeks[0]), { x: pad.l, y: H - 5, "text-anchor": "start" });
+    label(svg, "brewin-chart-label", shortWeek(weeks[weeks.length - 1]), { x: W - pad.r, y: H - 5, "text-anchor": "end" });
+  }
 }

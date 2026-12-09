@@ -98,14 +98,17 @@ export function minutesInRange(log: readonly TimeSession[], fromISO: string, toI
   return log.reduce((n, s) => (s.day >= fromISO && s.day <= toISO ? n + s.minutes : n), 0);
 }
 
-/** Per task, the time tracked in [fromISO, toISO], most first — for the day note and the reviews. */
+/**
+ * Per task, event or project, the time tracked in [fromISO, toISO], most first — for the day note and
+ * the reviews. `kind` is "task" unless the record says otherwise.
+ */
 export function trackedInRange(
-  tasks: readonly { path: string; title: string; timeLog?: TimeSession[] }[],
+  tasks: readonly { path: string; title: string; timeLog?: readonly TimeSession[]; kind?: "task" | "event" | "project" }[],
   fromISO: string,
   toISO: string
-): { path: string; title: string; minutes: number }[] {
+): { path: string; title: string; minutes: number; kind: "task" | "event" | "project" }[] {
   return tasks
-    .map((t) => ({ path: t.path, title: t.title, minutes: minutesInRange(t.timeLog ?? [], fromISO, toISO) }))
+    .map((t) => ({ path: t.path, title: t.title, minutes: minutesInRange(t.timeLog ?? [], fromISO, toISO), kind: t.kind ?? "task" }))
     .filter((x) => x.minutes > 0)
     .sort((a, b) => b.minutes - a.minutes || a.title.localeCompare(b.title));
 }

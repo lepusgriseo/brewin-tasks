@@ -32,3 +32,29 @@ export class ConfirmModal extends Modal {
     this.contentEl.empty();
   }
 }
+
+/** A few lines of explanation with an OK button: "why does it say At risk?". */
+export class InfoModal extends Modal {
+  constructor(
+    app: App,
+    private opts: { title: string; lines: string[]; cls?: string }
+  ) {
+    super(app);
+  }
+
+  onOpen(): void {
+    const { contentEl } = this;
+    if (this.opts.cls) this.modalEl.addClass(this.opts.cls);
+    contentEl.createEl("h3", { text: this.opts.title });
+    const list = contentEl.createEl("ul", { cls: "brewin-info-lines" });
+    for (const line of this.opts.lines) list.createEl("li", { text: line });
+    const btns = contentEl.createDiv({ cls: "brewin-capture-buttons" });
+    const ok = btns.createEl("button", { text: "OK", cls: "mod-cta" });
+    ok.addEventListener("click", () => this.close());
+    window.setTimeout(() => ok.focus(), 0);
+  }
+
+  onClose(): void {
+    this.contentEl.empty();
+  }
+}

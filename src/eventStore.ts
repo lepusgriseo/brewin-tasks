@@ -117,6 +117,22 @@ export class EventStore {
     });
   }
 
+  /**
+   * Sessions already filed as Focus event notes (before 1.78), as "path|time_log line" keys — the
+   * ⏱ calendar layer leaves these to their notes, so none shows twice.
+   */
+  filedSessions(): Set<string> {
+    const out = new Set<string>();
+    for (const file of notesIn(this.app, this.settings.eventsFolder)) {
+      const fm = this.app.metadataCache.getFileCache(file)?.frontmatter;
+      if (!fm || typeof fm.task_session !== "string" || typeof fm.task !== "string") continue;
+      const link = fm.task.replace(/^\[\[|\]\]$/g, "").split("|")[0];
+      const dest = this.app.metadataCache.getFirstLinkpathDest(link, file.path);
+      if (dest) out.add(`${dest.path}|${fm.task_session.trim()}`);
+    }
+    return out;
+  }
+
   getByPath(path: string): EventItem | null {
     return this.getEvents().find((e) => e.path === path) ?? null;
   }

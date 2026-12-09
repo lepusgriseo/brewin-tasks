@@ -31,3 +31,8 @@ test("buildTimeline holds an old project to six months back", () => {
   assert.equal(tl.from, "2026-04-28");
   assert.deepEqual(tl.rows[0].bar && [tl.rows[0].bar.from, tl.rows[0].bar.openStart], [0, false]);
 });
+
+test("buildTimeline: a milestone in the past is not overdue", () => {
+  const tl = buildTimeline([{ path: "A.md", name: "A", status: "active", started: "2026-10-01", due: null, items: [{ key: "milestone:0", label: "◆ Beta", date: "2026-10-10", kind: "milestone" }, { key: "s", label: "Step", date: "2026-10-10", kind: "step" }] }], "2026-10-28");
+  assert.deepEqual(tl.rows[0].marks.map((m) => [m.kind, m.overdue]), [["milestone", false], ["step", true]]);
+});

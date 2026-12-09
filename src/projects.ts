@@ -4,7 +4,9 @@
 // Project HQ (03_Projects.md) reads the same frontmatter through Dataview. The rules here are its
 // rules, so the Planner and the HQ note can never disagree about which projects are stalled.
 
-import { coerceISO } from "./dates";
+import { coerceISO, dayDelta, shiftISO } from "./dates";
+import { parseEstimate } from "./estimate";
+import { parseStarted, parseTimeLog, TimeSession } from "./timeTrack";
 import { displayText, parseInlineTask, writeInlineTask } from "./inlineTask";
 import { AttrValue } from "./attributes";
 import { yamlString } from "./yaml";
@@ -47,6 +49,14 @@ export interface ProjectInfo {
   area: string;
   /** The goal it serves, as written (`goal: "[[…]]"`), "" for none. */
   goal: string;
+  /** Its own review rhythm (`review_every:` weeks), null for none; and when it was last reviewed (`reviewed:`). */
+  reviewEvery: number | null;
+  reviewed: string | null;
+  /** Its time budget in minutes (`time_budget:`, also "20h", "1h30"), null for none. */
+  timeBudget: number | null;
+  /** Time logged on the project itself (not its tasks), and a running clock. */
+  timeLog: TimeSession[];
+  timerStarted: number | null;
 }
 
 const text = (v: unknown): string => (typeof v === "string" ? v.trim() : typeof v === "number" ? String(v) : "");
@@ -64,7 +74,32 @@ export function projectFromFrontmatter(path: string, name: string, fm: Record<st
     completed: coerceISO(fm?.completed),
     area: text(fm?.area),
     goal: text(fm?.goal),
+    reviewEvery: weeksOf(fm?.review_every),
+    reviewed: coerceISO(fm?.reviewed),
+    timeBudget: parseEstimate(fm?.time_budget),
+    timeLog: parseTimeLog(fm?.time_log),
+    timerStarted: parseStarted(fm?.timer_started),
   };
+}
+
+/** A whole number of weeks, 1–52, from `review_every: 2` (or "2", "2w", "2 weeks"); else null. */
+function weeksOf(v: unknown): number | null {
+  const m = /^\s*(\d{1,2})\s*(?:w|wk|wks|weeks?)?\s*$/i.exec(typeof v === "number" ? String(v) : typeof v === "string" ? v : "");
+  const n = m ? Number(m[1]) : NaN;
+  return n >= 1 && n <= 52 ? n : null;
+}
+
+/**
+ * A project's own review: due when `review_every` weeks have passed since it was last reviewed (else
+ * since it started; never reviewed and no start = due now). Done projects are never due.
+ */
+export function reviewState(p: Pick<ProjectInfo, "status" | "reviewEvery" | "reviewed" | "started">, today: string): { due: boolean; next: string | null; late: number } {
+  if (!p.reviewEvery || p.status === "done") return { due: false, next: null, late: 0 };
+  const base = p.reviewed ?? p.started;
+  if (!base) return { due: true, next: null, late: 0 };
+  const next = shiftISO(base, p.reviewEvery * 7) ?? base;
+  const late = next <= today ? dayDelta(next, today) : 0;
+  return { due: next <= today, next, late };
 }
 
 /**
@@ -136,6 +171,9 @@ export interface ProjectPatch {
   due?: string | null;
   started?: string | null;
   completed?: string | null;
+  review_every?: number | null;
+  reviewed?: string | null;
+  time_budget?: number | null;
   modified?: string;
 }
 
@@ -150,12 +188,16 @@ const AFTER: Record<FieldKey, string[]> = {
   due: ["goal", "area", "waiting_on"],
   started: ["due", "goal", "area"],
   completed: ["started", "due"],
-  modified: ["completed", "started"],
+  review_every: ["completed", "started", "due"],
+  reviewed: ["review_every", "completed", "started"],
+  time_budget: ["due", "started", "goal"],
+  modified: ["reviewed", "completed", "started"],
 };
 
 const STRING_KEYS = new Set<FieldKey>(["waiting_on", "goal"]);
 
-function yamlLine(key: FieldKey, value: string | null): string {
+function yamlLine(key: FieldKey, raw: string | number | null): string {
+  const value = raw === null ? null : String(raw);
   if (STRING_KEYS.has(key)) return `${key}: ${JSON.stringify(value ?? "")}`; // a JSON string is a valid YAML one
   if (key === "area") return `${key}: ${value ? yamlString(value) : '""'}`;
   return value ? `${key}: ${value}` : `${key}:`;
@@ -329,6 +371,9 @@ export function applyPatch(p: ProjectInfo, patch: ProjectPatch): ProjectInfo {
     completed: patch.completed !== undefined ? patch.completed : p.completed,
     area: patch.area !== undefined ? patch.area.trim() : p.area,
     goal: patch.goal !== undefined ? patch.goal : p.goal,
+    reviewEvery: patch.review_every !== undefined ? patch.review_every : p.reviewEvery,
+    reviewed: patch.reviewed !== undefined ? patch.reviewed : p.reviewed,
+    timeBudget: patch.time_budget !== undefined ? patch.time_budget : p.timeBudget,
   };
 }
 
@@ -349,7 +394,7 @@ export function statusLogLine(from: ProjectStatus | null, to: ProjectStatus, wai
 }
 
 /** Properties a project note uses for itself: a project attribute can't take one. */
-export const PROJECT_FIELDS = ["status", "waiting_on", "area", "goal", "due", "started", "completed", "season", "type", "up", "tags", "modified", "aliases", "cssclasses", "planner_template", "from"];
+export const PROJECT_FIELDS = ["status", "waiting_on", "area", "goal", "due", "started", "completed", "season", "type", "up", "tags", "modified", "aliases", "cssclasses", "planner_template", "from", "review_every", "reviewed", "time_budget", "time_log", "time_spent", "timer_started"];
 
 // ── The cap ───────────────────────────────────────────────────────────────────
 
@@ -527,4 +572,31 @@ export function withTaskList(text: string): string {
     return lines.join("\n");
   }
   return `${text.replace(/\s*$/, "")}\n\n${PROJECT_TASKS_SECTION}`;
+}
+
+/**
+ * Move a step's line — with the lines indented under it (its sub-steps and notes) — to just before or
+ * after another step's line. Each is found by its line number, or by its text if the note moved since
+ * it was read. Returns null when either is gone or the target is inside the moved block.
+ */
+export function moveStepLine(text: string, from: { line: number; raw: string }, to: { line: number; raw: string }, place: "before" | "after"): string | null {
+  const lines = text.split("\n");
+  const find = (s: { line: number; raw: string }) => (lines[s.line] === s.raw ? s.line : lines.indexOf(s.raw));
+  const a = find(from);
+  const b = find(to);
+  if (a < 0 || b < 0 || a === b) return null;
+  const indent = (l: string) => /^\s*/.exec(l)![0].replace(/\t/g, "    ").length;
+  const blockEnd = (i: number) => {
+    let end = i + 1;
+    while (end < lines.length && lines[end].trim() && indent(lines[end]) > indent(lines[i])) end++;
+    return end;
+  };
+  const aEnd = blockEnd(a);
+  if (b > a && b < aEnd) return null;
+  const block = lines.slice(a, aEnd);
+  const at = place === "before" ? b : blockEnd(b);
+  const out = [...lines];
+  out.splice(a, block.length);
+  out.splice(at > a ? at - block.length : at, 0, ...block);
+  return out.join("\n");
 }

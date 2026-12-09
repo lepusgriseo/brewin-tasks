@@ -5,7 +5,10 @@
 // Pure: no Obsidian imports, so the review notes and the Planner can be tested to agree.
 
 import { sortItems } from "./calendarItem";
-import { trackedInRange } from "./timeTrack";
+import { trackedInRange, TimeSession } from "./timeTrack";
+
+/** Events and projects with time logged on them, for `tracked`. */
+export type Timed = { path: string; title: string; timeLog: readonly TimeSession[]; kind: "event" | "project" };
 import { CalendarItem, Task } from "./types";
 import { weekTaskReview, WeekTaskReview } from "./views";
 
@@ -19,7 +22,8 @@ export interface RangeBrief {
   /** Birthdays falling in the range. */
   birthdays: CalendarItem[];
   /** Focus-timer time per task in the range, most first. */
-  tracked: { path: string; title: string; minutes: number }[];
+  /** Events and projects timed themselves come too, each with its `kind`. */
+  tracked: { path: string; title: string; minutes: number; kind: "task" | "event" | "project" }[];
   /** Tasks starred as a day's top three on a day in the range, and how many of them are done. */
   top: { starred: number; done: number };
 }
@@ -28,7 +32,7 @@ export interface RangeBrief {
  * `focusCategory` is the calendar category focus sessions are filed under: they are time spent on
  * tasks, reported under `tracked`, so they are kept out of `events`.
  */
-export function rangeBrief(o: { from: string; to: string; today: string; items: CalendarItem[]; tasks: Task[]; focusCategory?: string | null }): RangeBrief {
+export function rangeBrief(o: { from: string; to: string; today: string; items: CalendarItem[]; tasks: Task[]; focusCategory?: string | null; timed?: Timed[] }): RangeBrief {
   const inRange = o.items.filter((it) => it.date >= o.from && it.date <= o.to);
   const starred = o.tasks.filter((t) => !!t.top && t.top >= o.from && t.top <= o.to);
   return {
@@ -37,7 +41,7 @@ export function rangeBrief(o: { from: string; to: string; today: string; items: 
     tasks: weekTaskReview(o.tasks, o.from, o.to, o.today),
     events: sortItems(inRange.filter((it) => it.kind === "event" && !it.recurring && (!o.focusCategory || it.category !== o.focusCategory))),
     birthdays: sortItems(inRange.filter((it) => it.kind === "birthday")),
-    tracked: trackedInRange(o.tasks, o.from, o.to),
+    tracked: trackedInRange([...o.tasks, ...(o.timed ?? [])], o.from, o.to),
     top: { starred: starred.length, done: starred.filter((t) => t.status === "done").length },
   };
 }

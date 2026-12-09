@@ -26,7 +26,7 @@ tasks are still there, readable and searchable like any other note.
 **Do**
 - [**Repeating tasks**](#repeating-tasks): every Sunday, every 3 days after it's done, skip once, postpone.
 - [**Checklists**](#checklists) inside a task.
-- [**A focus timer**](#the-focus-timer) on every task, with Pomodoro rounds if you want them.
+- [**A focus timer**](#the-focus-timer) on tasks, events and projects, with what you planned set against what it really took.
 - [**Reminders**](#reminders) and a morning summary.
 - [**Undo**](#undo) for nearly everything.
 
@@ -50,7 +50,8 @@ tasks are still there, readable and searchable like any other note.
 ## Getting started
 
 1. Install and enable it (see [Installing](#installing)).
-2. Open the dashboard from the ✓ icon in the ribbon.
+2. Open the dashboard from the ✓ icon in the ribbon. While the Planner is empty, a *Start here* card
+   on Today says where things live.
 3. Type a task into the capture box, such as `Pay the gas bill friday`, and press Enter.
 4. Open **Today** each morning, or run **Plan my day**.
 5. Look through **Settings → Brewin Planner** when you're ready. Every feature can be switched off.
@@ -133,6 +134,11 @@ the words: `Call the bank tomorrow 2pm @phone !high ~30m`.
 
 - `@context`, `!high` / `!low`, `~30m` (an estimate) and repeats like `every monday` or `every 3 days
   after done` all work in the capture box.
+- **`+Project`** files the task under an active project: `+shed`, `+garden-path` or `+"Garden path"`.
+  The whole name, the start of it or one of its words will do; a word that names no project, or
+  several, stays in the title.
+- **One ＋ for everything.** The new-task window starts with *Task · Event · Project*. Picking Event
+  or Project carries what you typed into that window instead.
 - **From outside Obsidian.** A link adds a task, read the same way as the capture box:
   `obsidian://brewin-planner?vault=MyVault&add=Call%20the%20bank%20tomorrow%202pm`
   - Add `&window` to open the task window with the words filled in instead of saving straight away.
@@ -196,19 +202,34 @@ items without opening anything.
 
 ### The focus timer
 
-⏱️ on any task starts a clock. The time you spend is saved on the task, so you can see where your
-hours go and how good your estimates are.
+▶ on a task, an event or a project starts a clock. The time is saved on that note, and set against
+what was planned: a task's **estimate**, an event's **booked time**, a project's **time budget**. So you
+can see how long things really take.
 
 <details><summary>More</summary>
 
-- The focus window has the clock (start, pause, finish), today's, this week's and total time against
-  the estimate, and every session, each editable. Time already worked can be added by hand.
-- **✓ Done** in the window stops the clock and ticks the task.
+- **Where to start it:** ▶ Focus on a task, ▶ on any of your own events in Today's ⏰ Timed, ▶ Focus
+  on a project's page (for work that isn't one of its task notes), *Focus timer* on an event's
+  right-click menu, or on a note's file menu.
+- The focus window has the clock (start, pause, finish), today's, this week's and total time, a bar
+  of what's logged against what was planned, and every session, each editable. Time already worked
+  can be added by hand.
+- **Planned against actual:** a task is compared on everything logged on it, a one-off event the
+  same, and a repeating event on each day's occurrence. A project's plan is its **time budget**
+  (`time_budget:`, set in the project window as `20h` or `1h30`), with its tasks' estimates added up
+  beside it. Its actual time is what's logged on the project itself plus on its task notes.
+- The task and event windows show it in one line (*Estimated 45m · actual 1h 10m — 25m over*), with
+  ⏱ to the focus window. Today's rows show ⌛ *10m of 1h*.
+- A project's page has a **⏱ Time** section: budget, estimates and actual, the running total by week
+  against both, and the tasks furthest over their estimate.
+- **✓ Done** in a task's window stops the clock and ticks the task.
 - Leave the window and the clock keeps running. A small floating timer stays on screen over any note:
   tap it to go back, or pause from it. One clock runs at a time.
 - The running clock is saved in the task's note, so it survives closing Obsidian and shows on your
   other devices after a sync.
-- Sessions can also go on the calendar as events, so you can see when you worked.
+- Sessions show on the calendar as a dashed **⏱ layer** read from the time logs, so you can see when
+  you worked. No notes are made for them (before 1.78 each session became an event note in the
+  Focus folder; those stay, and the layer doesn't draw them twice).
 - **Pomodoro** (Settings → Focus timer): work in rounds of 25 minutes with 5-minute breaks and a
   15-minute break every 4 rounds (all adjustable). Only the work time is logged.
 
@@ -300,11 +321,24 @@ by showing its **next action**, and stops you taking on too many at once.
   - **▬ Timeline:** each project as a bar from start to deadline, with its dated steps and tasks on it.
 - **On a project's page:**
   - **📈 Progress:** a progress bar, the pace, and a chart of work done each week against the
-    deadline, with a forecast.
+    deadline, with a forecast and the milestones.
+  - **Reorder the steps:** hold a step and drag it up or down. Its line moves in the note, with any
+    lines indented under it. Undo puts it back.
+  - **🗓 Time-block** opens today's calendar with the project's undated tasks in the *To plan* panel,
+    to drag onto the clock. Each active project's undated tasks are there too.
   - **🗒 Activity:** the project's log, newest first. Status changes, deadline changes, finished steps
     and notes of your own are written into it.
 - **The outlook** comes from the last four weeks' pace: *On track*, *At risk*, *Past its deadline*,
-  *Nothing done in 4 weeks* or *Too early to tell*.
+  *Nothing done in 4 weeks* or *Too early to tell*. Tap it for the reasoning: what was done lately,
+  what's left, the finish that pace gives, and how far that is from the deadline.
+- **Milestones:** dated checkpoints, added in the project window. They're kept in the note as a list
+  under `## Milestones` (`- 2027-01-15 Beta out`), drawn as ◆ on the timeline and the burn-up, and
+  don't count as steps.
+- **A time budget:** *Time budget* in the project window (`time_budget:`, minutes), set against the
+  time logged on it and its tasks in its **⏱ Time** section and the Time report.
+- **A review rhythm of its own:** *Review every* N weeks in the project window (`review_every:`).
+  When one is due, the weekly Review lists it under *🔁 Project reviews due*; **✓ Reviewed** writes
+  `reviewed:` and a line in its log.
 - **Fields of your own** for projects (a budget, a client) work like a task's.
 - **Finished projects** fold away under **✓ Done**, with how long each ran. *Reopen* brings one back.
 - **Templates.** A note in the templates folder with `planner_template: project` and steps like
@@ -355,17 +389,20 @@ A search you can't run is said back to you rather than quietly ignored. Saved fi
 
 ### Insights
 
-The **Time report** shows where your time actually went, and how your plans compared with what happened.
+The **Time report** shows where your time actually went, and how your plans compared with what
+happened. It's in the dashboard's menu as **⏱ Time**, and in a pane of its own.
 
 <details><summary>More</summary>
 
 For a week, a month or a year:
 
-- **Time:** tracked hours against the time blocks you planned.
-- **Estimates:** time logged against estimates on finished tasks: how far off you usually are, the
-  furthest over, by context.
+- **Planned vs actual:** tasks, events and projects worked on in the period, planned against
+  actual as paired bars; each project against its budget (or its tasks' estimates); events by
+  category, booked against logged; the furthest over; and the time logged with nothing planned.
+- **Time:** tracked hours against the time blocks you planned. Focus time on tasks and projects
+  counts under the focus category.
 - **Completion:** what got done by week and weekday, on time or late, by context and by project.
-- **Focus:** focus time by day, your streak of days in a row, and the tasks with the most. Split it
+- **Focus:** focus time by day, your streak of days in a row, and what had the most. Split it
   **by project** or **by context** to get a donut chart, ranked bars and stacked columns in matching
   colours. Tap a part to pick it out in all three.
 
@@ -479,7 +516,7 @@ A task is a note tagged `task`, with plain frontmatter properties:
 | `recurrence` | an RRULE, with `recurrence_anchor`, `recurrence_from`, `complete_instances`, `recurrence_exdates` |
 | `remind`, `remind_start` | reminder lead time, remind at the start |
 | `top` | the day it was starred as a top three |
-| `time_log`, `timer_started` | focus sessions, a running clock |
+| `time_log`, `timer_started` | focus sessions, a running clock (also on events and projects) |
 | your own fields | a number, date, yes/no or text |
 
 Finished tasks move to a done folder. A repeating task is one note: a Base shows its next date, and
@@ -489,7 +526,8 @@ the Planner's calendar shows the rest.
 
 | Where | Keys |
 | --- | --- |
-| Dashboard | `j`/`k` or `↓`/`↑` move · `x` tick · `e` open · `s` schedule · `d` deadline · `p` postpone · `t` top three · `Delete` delete · `n` new task · `/` search · `1`–`9` views · `Ctrl/⌘ Z` undo · `?` this list |
+| Dashboard | `j`/`k` or `↓`/`↑` move · `x` tick · `e` open · `s` schedule · `d` deadline · `p` postpone · `t` top three · `f` focus timer · `Delete` delete · `n` new task · `/` search · `1`–`9` views · `Ctrl/⌘ Z` undo · `?` this list |
+| A project's page or tab | as the dashboard, and with no task chosen: `e` edit the project · `f` time its first task · `n` a new task in it |
 | Calendar | `t` today · `←`/`→` back and on · `m` `w` `d` month, week (3 days on a phone), day · `n` new event · `Ctrl/⌘ Z` undo · `?` this list |
 
 They work while that view is active, never while you're typing, and Obsidian's own hotkeys keep working.
@@ -504,7 +542,7 @@ They work while that view is active, never while you're typing, and Obsidian's o
 | `add=<text>&window` | opens the task window filled in |
 | `view=` `today`, `week`, `inbox`, `attention`, `projects`, `review`, `all`, `birthdays`, `calendar`, `time`, `plan`, `shutdown` | opens that view |
 | `edit=<task note>` | opens a task's window |
-| `focus=<task note>` | opens a task's focus timer |
+| `focus=<note>` | opens a task's, event's or project's focus timer |
 
 ### For other plugins and your notes
 

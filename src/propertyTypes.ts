@@ -42,6 +42,8 @@ export const TASK_PROPERTY_TYPES: Record<string, PropertyType> = {
   time_log: "multitext",
   time_spent: "number",
   timer_started: "datetime",
+  // A project's time budget, in minutes (1.78).
+  time_budget: "number",
   top: "date",
 };
 

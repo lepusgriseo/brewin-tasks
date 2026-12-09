@@ -7,6 +7,7 @@ import { classify } from "./buckets";
 import { sortItems } from "./calendarItem";
 import { deadline, isStalled, ProjectInfo } from "./projects";
 import { trackedInRange } from "./timeTrack";
+import type { Timed } from "./rangeBrief";
 import { CalendarItem, Task } from "./types";
 import { weekTaskReview, WeekTaskReview } from "./views";
 
@@ -31,7 +32,8 @@ export interface DayBrief {
   /** Today only: projects with a deadline within `soonDays`, or already past it. */
   deadlines: { path: string; name: string; due: string; days: number; overdue: boolean }[];
   /** Focus-timer time per task that day, most first. */
-  tracked: { path: string; title: string; minutes: number }[];
+  /** Events and projects timed themselves come too, each with its `kind`. */
+  tracked: { path: string; title: string; minutes: number; kind: "task" | "event" | "project" }[];
   /** The day's top three (Plan my day), and whether each is done. */
   top: { path: string; title: string; done: boolean }[];
   /** Open checkbox tasks in other notes planned for the day (noteTasks.ts), and the line each is on. */
@@ -47,6 +49,7 @@ export function dayBrief(o: {
   items: CalendarItem[];
   tasks: Task[];
   projects: DayProject[];
+  timed?: Timed[];
 }): DayBrief {
   const isToday = o.date === o.today;
   const schedule = sortItems(o.items.filter((it) => it.kind !== "task" && it.kind !== "note" && it.date === o.date));
@@ -74,7 +77,7 @@ export function dayBrief(o: {
           .sort((a, b) => a.name.localeCompare(b.name))
       : [],
     deadlines,
-    tracked: trackedInRange(o.tasks, o.date, o.date),
+    tracked: trackedInRange([...o.tasks, ...(o.timed ?? [])], o.date, o.date),
     top: o.tasks
       .filter((t) => t.top === o.date)
       .map((t) => ({ path: t.path, title: t.title, done: t.status === "done" }))

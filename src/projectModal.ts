@@ -1,8 +1,9 @@
-// The project window: make a project, or change one — its name, status, area, goal, dates, and the
-// attributes of the user's own. Saving a project as active when the cap is full asks which active
+// The project window: make a project, or change one — its name, status, area, goal, dates, milestones
+// and the attributes of the user's own. Saving a project as active when the cap is full asks which active
 // project to park first (capGuard), as the Operating System's cap says.
 
-import { App, Menu, Modal, Notice, Setting, TFile } from "obsidian";
+import { App, Menu, Modal, Notice, Setting, setIcon, TFile } from "obsidian";
+import { formatEstimate, parseEstimate } from "./estimate";
 import type BrewinTasksPlugin from "./main";
 import { AttributeModal } from "./attributeModal";
 import { AttrValue, linkName, parseAttrInput, TaskAttribute } from "./attributes";
@@ -13,7 +14,8 @@ import { TripSuggestModal } from "./tripSuggestModal";
 import { todayISO } from "./dates";
 import { ensureRoom } from "./capGuard";
 import { runAsync } from "./runAsync";
-import { isSubmitKey } from "./a11y";
+import { isSubmitKey, pressable } from "./a11y";
+import { cleanMilestones, Milestone, readMilestones } from "./milestones";
 
 export class ProjectModal extends Modal {
   private name: string;
@@ -23,6 +25,9 @@ export class ProjectModal extends Modal {
   private goal: string;
   private started: string;
   private due: string;
+  private reviewEvery: string;
+  /** Its time budget as typed: "20h", "90m", "1h30". */
+  private budget: string;
   private doneLooksLike = "";
   private firstStep = "";
   private template: ProjectTemplate | null = null;
@@ -31,6 +36,9 @@ export class ProjectModal extends Modal {
   private attrShown = new Set<string>();
   private attrTouched = new Set<string>();
   private saving = false;
+  /** Milestone rows in the window (undated ones are dropped on save), and what the note had. */
+  private milestones: { date: string; label: string }[] = [];
+  private milestonesRead: Milestone[] = [];
 
   constructor(
     app: App,
@@ -47,6 +55,8 @@ export class ProjectModal extends Modal {
     this.goal = p?.goal ?? "";
     this.started = p?.started ?? (p ? "" : todayISO());
     this.due = p?.due ?? "";
+    this.reviewEvery = p?.reviewEvery ? String(p.reviewEvery) : "";
+    this.budget = p?.timeBudget ? formatEstimate(p.timeBudget) : "";
     if (p) {
       const values = plugin.projects.attrsOf(p.path);
       for (const [k, v] of Object.entries(values)) {
@@ -56,8 +66,18 @@ export class ProjectModal extends Modal {
     }
   }
 
+  /** A brand-new project's name, carried from the capture window's Project switch. */
+  withName(name: string): this {
+    if (!this.existing && name.trim()) this.name = name.trim();
+    return this;
+  }
+
   async onOpen(): Promise<void> {
     if (!this.existing) this.templates = await this.plugin.projectTemplates();
+    else {
+      this.milestonesRead = readMilestones(await this.plugin.projects.read(this.existing.path));
+      this.milestones = this.milestonesRead.map((m) => ({ ...m }));
+    }
     this.draw();
   }
 
@@ -144,6 +164,25 @@ export class ProjectModal extends Modal {
         .addText((t) => t.setPlaceholder("Measure the plot").setValue(this.firstStep).onChange((v) => (this.firstStep = v)));
     }
 
+    new Setting(contentEl)
+      .setName("Review every")
+      .setDesc("Weeks between this project's own reviews, shown in the weekly Review when one is due. Empty for none.")
+      .addText((t) => {
+        t.inputEl.inputMode = "numeric";
+        t.inputEl.addClass("brewin-project-every");
+        t.setPlaceholder("2").setValue(this.reviewEvery).onChange((v) => (this.reviewEvery = v));
+        t.inputEl.insertAdjacentText("afterend", " weeks");
+      });
+
+    new Setting(contentEl)
+      .setName("Time budget")
+      .setDesc("How long you mean it to take, all told — like 20h or 1h30. The focus timer and the ⏱ Time view set what's logged on it and its tasks against this. Empty for none.")
+      .addText((t) => {
+        t.inputEl.addClass("brewin-project-budget");
+        t.setPlaceholder("20h").setValue(this.budget).onChange((v) => (this.budget = v));
+      });
+
+    this.renderMilestones(contentEl.createDiv({ cls: "brewin-project-milestones" }));
     this.renderAttrs(contentEl.createDiv({ cls: "brewin-attrs" }));
 
     const btns = contentEl.createDiv({ cls: "brewin-capture-buttons" });
@@ -158,6 +197,42 @@ export class ProjectModal extends Modal {
     }
     btns.createEl("button", { text: "Cancel" }).addEventListener("click", () => this.close());
     btns.createEl("button", { text: this.existing ? "Save" : "Create project", cls: "mod-cta" }).addEventListener("click", () => this.save());
+  }
+
+  /** Milestones: a date and a name per row, ✕ to remove, ＋ to add. Kept in the note's `## Milestones`. */
+  private renderMilestones(host: HTMLElement): void {
+    host.empty();
+    new Setting(host)
+      .setName("Milestones")
+      .setDesc("Dated checkpoints, shown on the timeline and the burn-up.")
+      .addExtraButton((b) =>
+        b
+          .setIcon("plus")
+          .setTooltip("Add a milestone")
+          .onClick(() => {
+            this.milestones.push({ date: "", label: "" });
+            this.renderMilestones(host);
+            host.querySelector<HTMLInputElement>(".brewin-milestone-row:last-child input[type=date]")?.focus();
+          })
+      );
+    this.milestones.forEach((m, i) => {
+      const row = host.createDiv({ cls: "brewin-milestone-row" });
+      const date = row.createEl("input", { type: "date", cls: ["brewin-project-date", "brewin-milestone-date"] });
+      date.value = m.date;
+      date.setAttr("aria-label", `Milestone ${i + 1} date`);
+      date.addEventListener("change", () => (m.date = date.value));
+      const name = row.createEl("input", { type: "text", cls: ["brewin-milestone-name", "brewin-milestone-input"] });
+      name.placeholder = "What's true by then";
+      name.value = m.label;
+      name.setAttr("aria-label", `Milestone ${i + 1} name`);
+      name.addEventListener("input", () => (m.label = name.value));
+      const del = row.createDiv({ cls: "clickable-icon" });
+      setIcon(del, "x");
+      pressable(del, { label: `Remove milestone ${i + 1}` }).addEventListener("click", () => {
+        this.milestones.splice(i, 1);
+        this.renderMilestones(host);
+      });
+    });
   }
 
   /** Area: the ones the projects already use, or a new one. */
@@ -334,12 +409,17 @@ export class ProjectModal extends Modal {
     const name = this.name.trim();
     if (!name) return void new Notice("Give the project a name first.");
     if (this.due && this.started && this.due < this.started) return void new Notice("The deadline is before the day it started.");
+    const every = this.reviewEvery.trim() ? Number(this.reviewEvery.trim()) : null;
+    if (every !== null && !(Number.isInteger(every) && every >= 1 && every <= 52)) return void new Notice("Review every: a whole number of weeks, 1 to 52.");
+    const budget = this.budget.trim() ? parseEstimate(this.budget) : null;
+    if (this.budget.trim() && budget === null) return void new Notice("Time budget: try 20h, 90m or 1h30.");
     this.saving = true;
     runAsync(async () => {
       try {
         // Going active with the cap full: park one first, or stay in the window.
         const becomesActive = this.status === "active" && this.existing?.status !== "active";
         if (becomesActive && !(await ensureRoom(this.app, this.plugin, this.existing?.path ?? null, name))) return;
+        const milestones = cleanMilestones(this.milestones);
         const attrs: Record<string, AttrValue | null> = {};
         for (const key of this.attrTouched) attrs[key] = this.attrShown.has(key) ? this.attrValues[key] ?? null : null;
         let path: string;
@@ -356,8 +436,11 @@ export class ProjectModal extends Modal {
                 goal: this.goal,
                 started: this.started || null,
                 due: this.due || null,
+                ...(every !== (p.reviewEvery ?? null) ? { review_every: every } : {}),
+                ...(budget !== (p.timeBudget ?? null) ? { time_budget: budget } : {}),
               },
               attrs,
+              milestones: sameMilestones(milestones, this.milestonesRead) ? undefined : milestones,
             });
             return `Saved ${name}`;
           });
@@ -378,6 +461,8 @@ export class ProjectModal extends Modal {
           let file: TFile | null = null;
           await this.plugin.act(async () => {
             const made = await this.plugin.projects.create(np, this.template);
+            if (milestones.length) await this.plugin.projects.setMilestones(made.path, milestones);
+            if (every || budget) await this.plugin.projects.setFields(made.path, { ...(every ? { review_every: every } : {}), ...(budget ? { time_budget: budget } : {}) });
             file = made;
             return `Started “${made.basename}”${this.template ? ` from ${this.template.name}` : ""}`;
           });
@@ -397,3 +482,5 @@ export class ProjectModal extends Modal {
     this.contentEl.empty();
   }
 }
+
+const sameMilestones = (a: Milestone[], b: Milestone[]) => a.length === b.length && a.every((m, i) => m.date === b[i].date && m.label === b[i].label);

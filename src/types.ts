@@ -140,6 +140,9 @@ export interface EventItem {
   tripPath: string | null;
   /** Free-text "where" — an address, venue name, or room, or null. Not a wikilink/note. */
   location: string | null;
+  /** Focus sessions logged on this event (`time_log`), and a running clock (`timer_started`). */
+  timeLog?: TimeSession[];
+  timerStarted?: number | null;
 }
 
 /**
@@ -147,7 +150,8 @@ export interface EventItem {
  * owned by the Fitness plugin — never dragged, edited or ticked here. `birthday` items come from the
  * people notes' `DOB::` lines, and likewise only open their note.
  */
-export type CalendarKind = "task" | "event" | "project" | "training" | "birthday" | "note" | "external";
+/** "session": a focus session drawn from a `time_log` (the ⏱ layer) — not a note of its own. */
+export type CalendarKind = "task" | "event" | "project" | "training" | "birthday" | "note" | "external" | "session";
 
 /** A normalised item placed on the unified calendar. */
 export interface CalendarItem {

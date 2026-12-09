@@ -106,7 +106,7 @@ export function completionInsight(tasks: Task[], from: string, to: string): Comp
   };
 }
 
-export function focusInsight(tasks: Task[], from: string, to: string, today: string): FocusInsight {
+export function focusInsight(tasks: readonly Pick<Task, "path" | "title" | "timeLog">[], from: string, to: string, today: string): FocusInsight {
   const perDay = new Map<string, number>();
   const perTask = new Map<string, { path: string; title: string; minutes: number }>();
   for (const t of tasks) {
