@@ -7,6 +7,7 @@
 //   Completion — what got done, and when.
 //   Focus — the focus time on tasks, events and projects, split by project or context.
 
+import type { WorkspaceLeaf } from "obsidian";
 import { nowMinutes, todayISO } from "./dates";
 import { categoryColor } from "./settings";
 import { renderColumns, renderPlanBars, renderTimeBars, renderValueBars, renderWeekTrend } from "./timeBars";
@@ -37,7 +38,7 @@ export class TimeReport {
   /** The Focus tab splits its time by project or by context. */
   focusBy: FocusBy = "project";
 
-  constructor(private plugin: BrewinTasksPlugin, private redraw: () => void) {}
+  constructor(private plugin: BrewinTasksPlugin, private redraw: () => void, private leaf: () => WorkspaceLeaf | null = () => null) {}
 
   render(root: HTMLElement): void {
     root.addClass("brewin-time");
@@ -256,7 +257,7 @@ export class TimeReport {
       const path = f.top[i]?.path;
       if (!path) return;
       pressable(el as HTMLElement);
-      el.addEventListener("click", () => this.plugin.openFocus(path));
+      el.addEventListener("click", () => this.plugin.openFocus(path, this.leaf()));
     });
   }
 }

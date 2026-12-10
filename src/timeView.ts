@@ -11,7 +11,7 @@ export class TimeView extends ItemView {
 
   constructor(leaf: WorkspaceLeaf, private plugin: BrewinTasksPlugin) {
     super(leaf);
-    this.report = new TimeReport(plugin, () => this.render());
+    this.report = new TimeReport(plugin, () => this.render(), () => this.leaf);
   }
 
   getViewType(): string {

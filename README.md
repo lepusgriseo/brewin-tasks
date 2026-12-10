@@ -211,7 +211,11 @@ can see how long things really take.
 - **Where to start it:** ▶ Focus on a task, ▶ on any of your own events in Today's ⏰ Timed, ▶ Focus
   on a project's page (for work that isn't one of its task notes), *Focus timer* on an event's
   right-click menu, or on a note's file menu.
-- The focus window has the clock (start, pause, finish), today's, this week's and total time, a bar
+- The focus window opens **inside the Planner tab you started it from** (the dashboard, the calendar,
+  a project page or the Time report; from a note or a command, the dashboard), not over the whole
+  app, so you can open other tabs and work in them while it's up. *Open note* opens the note in a
+  tab beside it.
+- It has the clock (start, pause, finish), today's, this week's and total time, a bar
   of what's logged against what was planned, and every session, each editable. Time already worked
   can be added by hand.
 - **Planned against actual:** a task is compared on everything logged on it, a one-off event the
@@ -223,8 +227,10 @@ can see how long things really take.
 - A project's page has a **⏱ Time** section: budget, estimates and actual, the running total by week
   against both, and the tasks furthest over their estimate.
 - **✓ Done** in a task's window stops the clock and ticks the task.
-- Leave the window and the clock keeps running. A small floating timer stays on screen over any note:
-  tap it to go back, or pause from it. One clock runs at a time.
+- Switch to another tab and the window stays where it is; close it and the clock keeps running
+  (closing it while timing asks first, unless that's switched off). Whenever the window isn't on
+  screen, a small floating timer is: tap it to go back to the window's tab, or pause from it. One
+  clock runs at a time.
 - The running clock is saved in the task's note, so it survives closing Obsidian and shows on your
   other devices after a sync.
 - Sessions show on the calendar as a dashed **⏱ layer** read from the time logs, so you can see when

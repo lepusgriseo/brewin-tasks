@@ -43,7 +43,7 @@ import { sanitizeAttributes } from "./attributes";
 import { TimeTracker } from "./timer";
 import { fromEvent, fromProject, fromTask, sessionsInRange, sessionsToItems, Trackable } from "./tracking";
 import { FloatingTimer } from "./floatingTimer";
-import { FocusModal } from "./focusModal";
+import { FocusPanel } from "./focusPanel";
 import { minutesText, pomodoroPhase } from "./timeTrack";
 import { planPropertyTypes } from "./propertyTypes";
 import { reconcile, SeenTask, seenFrom } from "./reconcile";
@@ -102,6 +102,9 @@ export interface HabitReminderApi {
   reminders(iso?: string): { key: string; title: string; subtitle: string; path: string; at: string }[];
   checkIn(path: string): Promise<void>;
 }
+
+/** The Planner's own tabs: the ones a focus window can sit in. */
+const PLANNER_VIEW_TYPES = new Set([BREWIN_VIEW_TYPE, PROJECT_VIEW_TYPE, CALENDAR_VIEW_TYPE, TIME_VIEW_TYPE]);
 
 export default class BrewinTasksPlugin extends Plugin {
   settings!: BrewinSettings;
@@ -167,6 +170,9 @@ export default class BrewinTasksPlugin extends Plugin {
     this.projects = new ProjectStore(this.app, this.settings);
     this.timer = new TimeTracker(this);
     this.floating = new FloatingTimer(this);
+    // The floating timer shows whenever the focus window's tab isn't the one on screen.
+    this.registerEvent(this.app.workspace.on("active-leaf-change", () => this.floating.update()));
+    this.registerEvent(this.app.workspace.on("layout-change", () => this.floating.update()));
     this.timer.onChange(() => {
       this.floating.update();
       this.queueRefresh();
@@ -743,13 +749,38 @@ export default class BrewinTasksPlugin extends Plugin {
     return p ? fromProject(p) : null;
   }
 
-  /** A task's, event's or project's focus window. Asking for another closes the open one first (asking, if it is timing). */
-  openFocus(path: string): void {
-    const current = FocusModal.current;
-    if (current?.path === path) return;
-    current?.close();
-    if (FocusModal.current) return; // they chose to stay
-    new FocusModal(this.app, this, path).open();
+  /**
+   * A task's, event's or project's focus window, inside a Planner tab: `host` (the tab it was asked
+   * for from), else the Planner tab used last, else the dashboard. Asking for another closes the open
+   * one first (asking, if it's timing); asking for the same one brings its tab forward.
+   */
+  openFocus(path: string, host?: WorkspaceLeaf | null): void {
+    const current = FocusPanel.current;
+    if (current?.path === path && current.host.view.containerEl.isConnected) {
+      void this.app.workspace.revealLeaf(current.host).then(() => current.focus());
+      return;
+    }
+    const show = (): void =>
+      runAsync(async () => {
+        const leaf = host ?? this.plannerLeaf() ?? (await this.dashboardLeaf());
+        if (!leaf || FocusPanel.current) return;
+        await this.app.workspace.revealLeaf(leaf);
+        new FocusPanel(this.app, this, path, leaf).open();
+      });
+    if (current) current.closeThen(show);
+    else show();
+  }
+
+  /** The Planner tab used last — dashboard, calendar, a project page or the Time report — if that's what it was. */
+  private plannerLeaf(): WorkspaceLeaf | null {
+    const leaf = this.app.workspace.getMostRecentLeaf();
+    return leaf && PLANNER_VIEW_TYPES.has(leaf.view.getViewType()) ? leaf : null;
+  }
+
+  /** The dashboard's tab, opened if it isn't. */
+  private async dashboardLeaf(): Promise<WorkspaceLeaf | null> {
+    await this.activateView();
+    return this.app.workspace.getLeavesOfType(BREWIN_VIEW_TYPE)[0] ?? null;
   }
 
   /** The command: the task note that's open, else the running clock's task, else pick one. */

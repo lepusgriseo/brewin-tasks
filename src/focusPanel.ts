@@ -1,10 +1,13 @@
 // A task's, event's or project's focus window: its clock, start / pause (/ done, for a task), the time
 // logged against what was planned (estimate, booked length, budget), and
-// every session (editable, and time can be added by hand). Closing it while its clock runs asks
-// first — the point is to stay on the task — but leaving never stops the clock: the floating timer
-// (floatingTimer.ts) takes over and brings this window back.
+// every session (editable, and time can be added by hand).
+//
+// It is a panel inside one Planner tab — the one it was opened from — not a modal over the whole app,
+// so the other tabs stay usable while it's up. Switching tabs leaves it where it is; closing it while
+// its clock runs asks first. Neither ever stops the clock: whenever the panel isn't on screen, the
+// floating timer (floatingTimer.ts) shows it and brings you back.
 
-import { App, EventRef, Modal, Notice, TFile } from "obsidian";
+import { App, EventRef, Modal, Notice, setIcon, TFile, WorkspaceLeaf } from "obsidian";
 import type BrewinTasksPlugin from "./main";
 import { ConfirmModal } from "./confirmModal";
 import { PromptModal } from "./promptModal";
@@ -27,10 +30,16 @@ const dayLabel = (iso: string) => {
   return d.toLocaleDateString(undefined, { weekday: "short", day: "numeric", month: "short" });
 };
 
-export class FocusModal extends Modal {
-  /** The focus window showing now, if any — the floating timer hides while it is. */
-  static current: FocusModal | null = null;
+export class FocusPanel {
+  /** The focus window open now, if any — the floating timer hides while it's on screen. */
+  static current: FocusPanel | null = null;
 
+  contentEl!: HTMLElement;
+  private overlayEl: HTMLElement | null = null;
+  private cardEl: HTMLElement | null = null;
+  private opener: HTMLElement | null = null;
+  private layoutRef: EventRef | null = null;
+  private closed = false;
   private leaving = false;
   private tick: number | null = null;
   private clockEl: HTMLElement | null = null;
@@ -40,13 +49,67 @@ export class FocusModal extends Modal {
   private cacheRef: EventRef | null = null;
   private showAll = false;
 
-  constructor(app: App, private plugin: BrewinTasksPlugin, readonly path: string) {
-    super(app);
+  constructor(private app: App, private plugin: BrewinTasksPlugin, readonly path: string, readonly host: WorkspaceLeaf) {}
+
+  /** The tab's own element: the panel sits over its content, beside — not inside — what the view redraws. */
+  private get hostEl(): HTMLElement {
+    return this.host.view.containerEl;
   }
 
-  onOpen(): void {
-    FocusModal.current = this;
-    this.modalEl.addClass("brewin-focus-modal");
+  /** On screen: its tab is the one showing in its pane. */
+  isShown(): boolean {
+    return !this.closed && this.hostEl.isConnected && this.hostEl.isShown();
+  }
+
+  open(): void {
+    const doc = this.hostEl.doc;
+    const active = doc.activeElement;
+    this.opener = active?.instanceOf(HTMLElement) ? active : null;
+    this.hostEl.addClass("brewin-focus-host");
+    const overlay = this.hostEl.createDiv({ cls: "brewin-focus-overlay" });
+    this.overlayEl = overlay;
+    this.place();
+    // A tap on the dimmed part of the tab closes it, as a tap outside a window does.
+    overlay.addEventListener("click", (e) => {
+      if (e.target === overlay) this.close();
+    });
+    overlay.addEventListener("keydown", (e: KeyboardEvent) => {
+      if (e.key !== "Escape") return;
+      e.preventDefault();
+      e.stopPropagation();
+      this.close();
+    });
+    const card = overlay.createDiv({ cls: "brewin-focus-card", attr: { role: "dialog" } });
+    this.cardEl = card;
+    const shut = card.createEl("button", { cls: "clickable-icon brewin-focus-close", attr: { "aria-label": "Close the focus window" } });
+    setIcon(shut, "x");
+    shut.addEventListener("click", () => this.close());
+    this.contentEl = card.createDiv({ cls: "brewin-focus-body" });
+    // Its tab closed: the panel goes quietly with it; the clock carries on and the floating timer shows.
+    this.layoutRef = this.app.workspace.on("layout-change", () => {
+      if (!this.hostEl.isConnected) this.teardown();
+      else {
+        this.place();
+        this.plugin.floating.update();
+      }
+    });
+    this.onOpen();
+    card.querySelector<HTMLElement>('[data-focus="clock"]')?.focus({ preventScroll: true });
+  }
+
+  /** Bring the keyboard back to it — asked for again while it's open. */
+  focus(): void {
+    this.cardEl?.querySelector<HTMLElement>('[data-focus="clock"]')?.focus({ preventScroll: true });
+  }
+
+  /** Over the tab's content, under its header (which may be hidden, or a phone's). */
+  private place(): void {
+    const content = this.hostEl.querySelector<HTMLElement>(":scope > .view-content");
+    this.overlayEl?.setCssProps({ "--brewin-focus-top": `${content?.offsetTop ?? 0}px` });
+  }
+
+  private onOpen(): void {
+    FocusPanel.current = this;
     this.plugin.floating.update();
     this.offTimer = this.plugin.timer.onChange(() => this.render());
     // Sessions are read from the note, so redraw once a write of ours has reached the cache.
@@ -68,24 +131,38 @@ export class FocusModal extends Modal {
   }
 
   /** Close, asking first while this task's clock runs; `after` happens only if the window does close. */
-  private closeThen(after?: () => void): void {
+  closeThen(after?: () => void): void {
+    if (this.closed) return void after?.();
     if (!this.leaving && this.plugin.settings.timerConfirmLeave && this.plugin.timer.isRunning(this.path)) {
       new LeaveModal(this.app, this.title(), () => {
         this.leaving = true;
-        super.close();
+        this.teardown();
         after?.();
       }).open();
       return;
     }
-    super.close();
+    this.teardown();
     after?.();
   }
 
-  onClose(): void {
+  private teardown(): void {
+    if (this.closed) return;
+    this.closed = true;
+    const hadFocus = !!this.overlayEl?.contains(this.hostEl.doc.activeElement);
+    if (this.layoutRef) this.app.workspace.offref(this.layoutRef);
+    this.onClose();
+    this.overlayEl?.remove();
+    this.overlayEl = this.cardEl = null;
+    this.hostEl.removeClass("brewin-focus-host");
+    // The keyboard goes back to what opened it, if that's still there.
+    if (hadFocus && this.opener?.isConnected) this.opener.focus({ preventScroll: true });
+  }
+
+  private onClose(): void {
     if (this.tick !== null) window.clearInterval(this.tick);
     this.offTimer?.();
     if (this.cacheRef) this.app.metadataCache.offref(this.cacheRef);
-    if (FocusModal.current === this) FocusModal.current = null;
+    if (FocusPanel.current === this) FocusPanel.current = null;
     this.contentEl.empty();
     this.plugin.floating.update();
   }
@@ -109,6 +186,7 @@ export class FocusModal extends Modal {
   private render(): void {
     const item = this.plugin.trackable(this.path);
     const { contentEl } = this;
+    this.cardEl?.setAttr("aria-label", `Focus — ${item?.title ?? "gone"}`);
     // This redraws every minute while timing, and on Start and Pause: keep the keyboard on its button.
     const focus = saveFocus(contentEl);
     contentEl.empty();
@@ -293,11 +371,11 @@ export class FocusModal extends Modal {
     return b;
   }
 
-  /** The note behind the task; the clock carries on, and the floating timer shows it. */
+  /** The note behind it, in a tab of its own beside this one: the window and its clock stay put. */
   private openNote(): void {
     const file = this.app.vault.getAbstractFileByPath(this.path);
     if (!(file instanceof TFile)) return;
-    this.closeThen(() => void this.app.workspace.getLeaf(false).openFile(file));
+    void this.app.workspace.getLeaf("tab").openFile(file);
   }
 
   private addTime(): void {

@@ -982,7 +982,7 @@ export class CalendarView extends ItemView {
       else if (it.kind === "training") void this.plugin.openTraining(it);
       else if (it.kind === "birthday") void this.plugin.openPath(it.path);
       else if (it.kind === "external") this.plugin.openExternal(it);
-      else if (it.kind === "session") this.plugin.openFocus(it.path);
+      else if (it.kind === "session") this.plugin.openFocus(it.path, this.leaf);
       else this.openEdit(it);
     });
     if (it.kind === "event") {
@@ -1138,7 +1138,7 @@ export class CalendarView extends ItemView {
           const currentOcc = currentTask ? (currentTask.recurrenceAnchor === "due" ? currentTask.due : currentTask.scheduled) : null;
           if (it.kind === "training") void this.plugin.openTraining(it);
           else if (it.kind === "external") this.plugin.openExternal(it);
-          else if (it.kind === "session") this.plugin.openFocus(it.path);
+          else if (it.kind === "session") this.plugin.openFocus(it.path, this.leaf);
           else if (it.slotTime && currentTask && it.date === currentOcc) void this.toggleSlot(it);
           else this.openEdit(it);
         });
@@ -1778,7 +1778,7 @@ export class CalendarView extends ItemView {
     menu.addItem((i) => i.setTitle("Open note").setIcon("file").onClick(() => this.openNote(path)));
     if (this.plugin.settings.features?.focus !== false) {
       const timing = this.plugin.timer.isRunning(path);
-      menu.addItem((i) => i.setTitle(timing ? "Focus timer (timing)" : "Focus timer").setIcon("timer").onClick(() => this.plugin.openFocus(path)));
+      menu.addItem((i) => i.setTitle(timing ? "Focus timer (timing)" : "Focus timer").setIcon("timer").onClick(() => this.plugin.openFocus(path, this.leaf)));
     }
     menu.addSeparator();
     menu.addItem((i) =>

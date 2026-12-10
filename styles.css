@@ -1718,7 +1718,32 @@ body.is-phone .brewin-next-modal button.brewin-next-step { min-height: 44px; }
 }
 .brewin-capture-buttons .brewin-capture-focus { margin-right: auto; }
 
-.brewin-focus-modal { width: min(460px, 100vw); }
+/* The focus window is a panel over one Planner tab's content, not a modal over the app (1.79). */
+.brewin-focus-host { position: relative; }
+.brewin-focus-overlay {
+  position: absolute;
+  inset: 0;
+  top: var(--brewin-focus-top, 0px);
+  z-index: var(--layer-cover, 5);
+  display: flex;
+  align-items: flex-start;
+  justify-content: center;
+  padding: 24px 12px;
+  overflow-y: auto;
+  background: color-mix(in srgb, var(--background-primary) 72%, transparent);
+}
+.brewin-focus-card {
+  position: relative;
+  width: min(460px, 100%);
+  padding: var(--size-4-4, 16px) var(--size-4-4, 16px) var(--size-4-3, 12px);
+  background: var(--modal-background, var(--background-primary));
+  border: var(--modal-border-width, 1px) solid var(--modal-border-color, var(--background-modifier-border));
+  border-radius: var(--modal-radius, var(--radius-l));
+  box-shadow: var(--shadow-l);
+}
+.brewin-focus-close { position: absolute; top: 8px; right: 8px; }
+.brewin-focus-card .brewin-focus-kicker,
+.brewin-focus-card .brewin-focus-title { padding-right: 44px; }
 .brewin-focus { display: flex; flex-direction: column; gap: 10px; }
 .brewin-focus-kicker { color: var(--text-muted); font-size: var(--font-ui-small); letter-spacing: 0.02em; }
 .brewin-focus .brewin-focus-title { margin: 0; font-size: 1.35em; line-height: 1.25; cursor: pointer; }
@@ -1806,6 +1831,9 @@ body.is-phone .brewin-float-timer button.brewin-float-pause { min-height: 44px; 
 body.is-phone .brewin-focus-actions .brewin-focus-btn { min-height: 48px; font-size: 16px; flex: 1; }
 body.is-phone .brewin-focus-session { grid-template-columns: 5.5em 1fr auto auto auto; }
 body.is-phone .brewin-focus-icon { min-width: 40px; min-height: 40px; }
+body.is-phone .brewin-focus-overlay { padding: 8px 8px calc(var(--brewin-planner-navbar-room, 0px) + 72px); }
+body.is-phone .brewin-focus-card { width: 100%; }
+body.is-phone .brewin-focus-close { min-width: 44px; min-height: 44px; top: 4px; right: 4px; }
 
 /* 1.59 — attributes of the user's own. */
 .brewin-meta-attr { color: var(--text-muted); white-space: nowrap; cursor: pointer; }

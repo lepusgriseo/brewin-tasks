@@ -1,10 +1,10 @@
-// The floating timer: while a focus clock runs and its window is shut, a small pill floats over the
+// The floating timer: while a focus clock runs and its window isn't on screen (shut, or in a tab you've left), a small pill floats over the
 // workspace — on any note, on desktop and phone — showing the clock and the task, with a way back to
 // the focus window and a pause button. It is drawn over Obsidian's own layout, never inside a view,
 // so nothing has to be open for it to show.
 
 import type BrewinTasksPlugin from "./main";
-import { FocusModal } from "./focusModal";
+import { FocusPanel } from "./focusPanel";
 import { clockText, pomodoroPhase } from "./timeTrack";
 
 export class FloatingTimer {
@@ -23,7 +23,7 @@ export class FloatingTimer {
    */
   update(): void {
     const run = this.plugin.timer.running;
-    const show = !!run && this.plugin.settings.timerFloating && this.plugin.settings.features?.focus !== false && !FocusModal.current;
+    const show = !!run && this.plugin.settings.timerFloating && this.plugin.settings.features?.focus !== false && !FocusPanel.current?.isShown();
     if (!show) return this.remove();
     if (!this.el) this.build();
     const title = this.plugin.trackable(run.path)?.title ?? run.path.split("/").pop()!.replace(/\.md$/, "");
@@ -47,6 +47,7 @@ export class FloatingTimer {
     this.titleEl = open.createSpan({ cls: "brewin-float-title" });
     open.createSpan({ cls: "brewin-float-go", text: "↗" });
     open.addEventListener("click", () => {
+      // Back to the window — its tab brought forward, or the window opened again if it was closed.
       const run = this.plugin.timer.running;
       if (run) this.plugin.openFocus(run.path);
     });

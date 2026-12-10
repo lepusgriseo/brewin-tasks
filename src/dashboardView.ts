@@ -256,7 +256,7 @@ export class DashboardView extends ItemView {
   /** The ⏱ Time view's report; it keeps its period and tab between redraws. */
   private timeReportState: TimeReport | null = null;
   private get timeReport(): TimeReport {
-    return (this.timeReportState ??= new TimeReport(this.plugin, () => void this.render()));
+    return (this.timeReportState ??= new TimeReport(this.plugin, () => void this.render(), () => this.leaf));
   }
   /** Project steps for Today, read with each full render (only while Today is shown). */
   private stepList: ProjectTask[] = [];
@@ -2063,7 +2063,7 @@ export class DashboardView extends ItemView {
           });
           if (r !== undefined) await this.change(r ? `“${task.title}” → ${shortDate(r)}` : `“${task.title}” has no date now`, () => this.plugin.store.setScheduled(task, r));
         }));
-        if (featureOn(this.plugin.settings, "focus")) this.iconBtn(actions, "⏱️", this.plugin.timer.isRunning(task.path) ? "Focus timer (timing)" : "Focus timer", () => this.plugin.openFocus(task.path));
+        if (featureOn(this.plugin.settings, "focus")) this.iconBtn(actions, "⏱️", this.plugin.timer.isRunning(task.path) ? "Focus timer (timing)" : "Focus timer", () => this.plugin.openFocus(task.path, this.leaf));
         this.iconBtn(actions, "⋯", `More for “${task.title}”`, (ev) => this.rowMenu(ev, task));
       }
     }
@@ -3309,7 +3309,7 @@ export class DashboardView extends ItemView {
     const over = t.tasks.filter((x) => x.planned && x.actual > x.planned).sort((a, b) => b.actual / b.planned! - a.actual / a.planned!).slice(0, 5);
     if (over.length) {
       body.createDiv({ cls: "brewin-tb-subhead", text: "Furthest over their estimate" });
-      renderPlanBars(body, over.map((x) => ({ label: x.title, planned: x.planned!, actual: x.actual, text: `${hours(x.planned!)} → ${hours(x.actual)}`, onClick: () => this.plugin.openFocus(x.path) })));
+      renderPlanBars(body, over.map((x) => ({ label: x.title, planned: x.planned!, actual: x.actual, text: `${hours(x.planned!)} → ${hours(x.actual)}`, onClick: () => this.plugin.openFocus(x.path, this.leaf) })));
     }
     const unestimated = t.tasks.filter((x) => !x.planned && x.actual).length;
     if (unestimated) body.createDiv({ cls: "brewin-tb-foot", text: `${unestimated} task${unestimated === 1 ? "" : "s"} with time logged but no estimate.` });
@@ -4028,7 +4028,7 @@ export class DashboardView extends ItemView {
       const chip = pressable(meta.createSpan({ cls: "brewin-meta-timing", text: "⏱ timing" }), { label: "Timing — open the focus window" });
       chip.addEventListener("click", (e) => {
         e.stopPropagation();
-        this.plugin.openFocus(task.path);
+        this.plugin.openFocus(task.path, this.leaf);
       });
     } else if (spent) {
       meta.createSpan({ cls: "brewin-meta-spent", text: `⌛ ${minutesText(spent)}${task.estimate ? ` of ${formatEstimate(task.estimate)}` : ""}` });
@@ -4101,7 +4101,7 @@ export class DashboardView extends ItemView {
         });
         if (r !== undefined) await this.change(r ? `“${task.title}” → ${shortDate(r)}` : `“${task.title}” has no date now`, () => this.plugin.store.setScheduled(task, r));
       }));
-      if (featureOn(this.plugin.settings, "focus")) this.iconBtn(actions, "⏱️", this.plugin.timer.isRunning(task.path) ? "Focus timer (timing)" : "Focus timer", () => this.plugin.openFocus(task.path), `focus:${task.path}`);
+      if (featureOn(this.plugin.settings, "focus")) this.iconBtn(actions, "⏱️", this.plugin.timer.isRunning(task.path) ? "Focus timer (timing)" : "Focus timer", () => this.plugin.openFocus(task.path, this.leaf), `focus:${task.path}`);
       this.iconBtn(actions, "⋯", `More for “${task.title}”`, (ev) => this.rowMenu(ev, task), `more:${task.path}`);
     }
     if (triageStrip) row.appendChild(triageStrip);
@@ -4354,7 +4354,7 @@ export class DashboardView extends ItemView {
   private rowMenu(ev: MouseEvent, task: Task): void {
     const menu = new Menu();
     menu.addItem((i) => i.setTitle("Edit task…").setIcon("pencil").onClick(() => this.editTask(task)));
-    if (featureOn(this.plugin.settings, "focus")) menu.addItem((i) => i.setTitle("Focus timer…").setIcon("timer").onClick(() => this.plugin.openFocus(task.path)));
+    if (featureOn(this.plugin.settings, "focus")) menu.addItem((i) => i.setTitle("Focus timer…").setIcon("timer").onClick(() => this.plugin.openFocus(task.path, this.leaf)));
     if (task.status !== "done") {
       const today = todayISO();
       const starred = isTop(task, today);
