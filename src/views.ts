@@ -20,7 +20,7 @@ export function showStartHere(o: { tasks: number; projects: number; events: numb
   return !o.hidden && o.tasks === 0 && o.projects === 0 && o.events === 0;
 }
 
-export type DashView = "today" | "week" | "inbox" | "projects" | "goals" | "attention" | "review" | "all" | "birthdays" | "time";
+export type DashView = "today" | "week" | "inbox" | "projects" | "goals" | "attention" | "review" | "all" | "birthdays" | "time" | "deliveries";
 
 export const DASH_VIEWS: { id: DashView; label: string; icon: string }[] = [
   { id: "today", label: "Today", icon: "📅" },
@@ -33,6 +33,7 @@ export const DASH_VIEWS: { id: DashView; label: string; icon: string }[] = [
   { id: "all", label: "All", icon: "☰" },
   { id: "birthdays", label: "Birthdays", icon: "🎂" },
   { id: "time", label: "Time", icon: "⏱" },
+  { id: "deliveries", label: "Deliveries", icon: "📦" },
 ];
 
 /**
@@ -260,7 +261,8 @@ export function inboxTasks(tasks: Task[]): Task[] {
  * it belongs here even though it isn't "undated" in `inboxTasks`' stricter sense.
  */
 export function unscheduledTasks(tasks: Task[]): Task[] {
-  return tasks.filter((t) => isOpen(t) && !t.scheduled).sort(byPriorityThenTitle);
+  // A delivery's day is the carrier's, not one to plan: it isn't offered.
+  return tasks.filter((t) => isOpen(t) && !t.scheduled && !t.delivery).sort(byPriorityThenTitle);
 }
 
 /** One section of the Month-view task panel — a specific ISO week, or the month-wide catch-all. */

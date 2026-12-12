@@ -36,6 +36,7 @@ Switch the plugin off and your tasks are still there, readable and searchable li
 **See**
 - [**Insights**](#insights): where your time went.
 - [**Birthdays**](#birthdays) from your people notes.
+- [**Deliveries**](#deliveries): what's on its way, with tracking, and Brewin Inventory told when it comes.
 - [**Other calendars**](#other-calendars): Google, Outlook or iCloud beside your own.
 
 **Works with**
@@ -309,6 +310,31 @@ Put `DOB:: 1990-03-18` in a person's note, and their birthday shows every year w
 
 </details>
 
+### Deliveries
+
+*＋ → Delivery* records something you've ordered: what it is, who from, the day it's expected and how to track it.
+It shows on that day like any task, with its stage beside it.
+
+<details><summary>More</summary>
+
+- **Stages:** ordered, dispatched, out for delivery, delivered, missed, going back. Tap the 📦 stage on a row to
+  change it or to **Track it**.
+- **Tracking:** Royal Mail, Parcelforce, Evri, DPD, DHL, UPS, FedEx, InPost, Yodel and Amazon. Most open straight on
+  the parcel. Royal Mail and Parcelforce open their tracking page with the number copied, ready to paste. Pasting a
+  number fills in the carrier when its shape is certain (UPS, Amazon, Royal Mail).
+- **A window:** give *From the day* too, for "between Tuesday and Thursday". It's on Today from the first day.
+- **Late** is said in words on the row once the expected day has passed.
+- **Delivered:** tick it or choose the stage. The **📦 Deliveries** page lists late, today, coming, going back and
+  the last fortnight's arrivals.
+- **With [Brewin Inventory](https://github.com/lepusgriseo/brewin-inventory) 1.4 or later**, *Something I'll keep*
+  adds the item too, with its price and category, as *on its way*. When it's delivered you say where it went, and
+  Inventory sets its place and the last day to send it back (14 days by default, from Inventory's settings), with a
+  reminder. Undo takes all of that back in one step.
+- A delivery is a task note with a few more properties (see [What's in a task note](#whats-in-a-task-note)), so
+  older versions read it as an ordinary task.
+
+</details>
+
 ### Other calendars
 
 Paste a calendar's private address and its events show beside yours, read-only.
@@ -362,7 +388,7 @@ It works on its own, and does more alongside [Brewin Habits](https://github.com/
 
 - **General:** folders, tasks (contexts, statuses, fields), calendar, dashboard and menu, Habits and Fitness.
 - **Features**, each with a switch: projects, goals, birthdays, focus timer, reminders, training, planning the day,
-  tasks in your notes, other calendars. Switching one off hides it and changes no notes.
+  tasks in your notes, deliveries, other calendars. Switching one off hides it and changes no notes.
 
 ---
 
@@ -390,6 +416,9 @@ A note tagged `task`, with these properties.
 | `remind`, `remind_start` | how far ahead to remind, remind at the start |
 | `top` | the day it was in the top three |
 | `time_log`, `timer_started` | focus sessions, a running clock (also on events and projects) |
+| `delivery` | a delivery's stage: `ordered`, `dispatched`, `out for delivery`, `delivered`, `missed`, `returning` |
+| `carrier`, `tracking`, `retailer` | who brings it, its tracking number, who it's from |
+| `ordered`, `delivered`, `item` | dates, and a link to its Brewin Inventory note |
 
 A project can also have `time_budget` (minutes), `review_every` (weeks) and `reviewed`. Finished tasks move to a
 done folder. Names a file can't hold, such as `Call: dentist`, are made safe, and the heading keeps the whole
@@ -402,7 +431,7 @@ title.
 <details><summary>More</summary>
 
 - **Open:** dashboard · calendar · time report · task window for this note · Search tasks
-- **Add:** Quick capture · New event · New project… · New project from template… · New from template… · Make this
+- **Add:** Quick capture · Add a delivery… · New event · New project… · New project from template… · New from template… · Make this
   line a Planner task · New task linked to this note
 - **Plan:** Plan my day · Shut down the day · Auto-schedule today's free time · Reschedule overdue to today ·
   Schedule active task
@@ -465,7 +494,8 @@ title.
 
 ### Network use
 
-It goes online only for the calendars you add under *Other calendars*. Each address is downloaded when Obsidian
+It goes online only for the calendars you add under *Other calendars*. *Track it* on a delivery opens the
+carrier's page in your browser; the Planner itself fetches nothing from it. Each address is downloaded when Obsidian
 starts, every half hour and when you refresh. The address and the last copy stay on this device, never in the
 synced settings. No accounts, no telemetry.
 

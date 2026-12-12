@@ -49,8 +49,8 @@ export interface Category {
 }
 
 /** Features with a switch of their own in settings. Reminders and the Fitness plan keep their older switches. */
-export type FeatureKey = "projects" | "goals" | "birthdays" | "focus" | "planDay" | "noteTasks";
-export const FEATURE_KEYS: FeatureKey[] = ["projects", "goals", "birthdays", "focus", "planDay", "noteTasks"];
+export type FeatureKey = "projects" | "goals" | "birthdays" | "focus" | "planDay" | "noteTasks" | "deliveries";
+export const FEATURE_KEYS: FeatureKey[] = ["projects", "goals", "birthdays", "focus", "planDay", "noteTasks", "deliveries"];
 
 /** Is this feature switched on? (Missing from older settings: on.) */
 export function featureOn(s: { features?: Partial<Record<FeatureKey, boolean>> }, key: FeatureKey): boolean {
@@ -338,7 +338,7 @@ export const DEFAULT_SETTINGS: BrewinSettings = {
   projectAttributes: [],
   projectCap: 3,
   projectsInOwnTab: true,
-  features: { projects: true, goals: true, birthdays: true, focus: true, planDay: true, noteTasks: true },
+  features: { projects: true, goals: true, birthdays: true, focus: true, planDay: true, noteTasks: true, deliveries: true },
   layouts: {},
   boardBy: {},
   todayDoneOpen: false,
@@ -483,6 +483,7 @@ export class BrewinSettingTab extends PluginSettingTab {
       focus: "Use the focus timer",
       planDay: "Use day planning",
       noteTasks: "Read tasks in your notes",
+      deliveries: "Use deliveries",
     };
     const featureSwitch = (key: FeatureKey, label: string, desc: string): SettingDefinition =>
       settingRow(label, desc, (row) => row.addToggle((t) =>
@@ -517,6 +518,12 @@ export class BrewinSettingTab extends PluginSettingTab {
     };
     const count = (n: () => number, one: string, many: string) => () => (n() ? `${n()} ${n() === 1 ? one : many}` : "None");
 
+    // What a delivery is, and what Brewin Inventory adds when it's installed.
+    const deliveryNote = (): SettingDefinition => {
+      const inv = (this.app as unknown as { plugins?: { plugins?: Record<string, { api?: { version?: number; addItem?: unknown } }> } }).plugins?.plugins?.["brewin-inventory"]?.api;
+      const withInv = inv?.version === 1 && typeof inv.addItem === "function";
+      return note(`A delivery is a task with its stage, carrier and tracking number; the day it's due is the day it's expected. ${withInv ? "Brewin Inventory is installed: Something I'll keep adds the item too, and Delivered sets its bought date, place and the last day to send it back (Inventory's settings say how many days)." : "With Brewin Inventory installed, one window can add the item too."}`);
+    };
     const general: SettingDefinitionPage[] = [
       page("📁 Folders", "Where tasks, events, trips and templates live.", take("folders")),
       page("☑️ Tasks", "Contexts, finished tasks, statuses and your own attributes.", take("tasks")),
@@ -533,6 +540,10 @@ export class BrewinSettingTab extends PluginSettingTab {
       legacy("training", "Show the Fitness plan", () => s.trainingOnCalendar, "🏋️ Training", "Brewin Fitness's plan on the calendar."),
       feature("planDay", "planDay", "🗓️ Planning the day", "Plan my day, Shut down the day, and the “To plan” panel.", "Plan my day and Shut down the day, and the “To plan” panel beside the calendar."),
       feature("noteTasks", "noteTasks", "📝 Tasks in your notes", "Checkboxes in other notes, read as tasks.", "Dated checkboxes and #task lines in your notes show with your tasks."),
+      page("📦 Deliveries", "Parcels on their way: stages, carriers and tracking, and Brewin Inventory joined in.", [
+        featureSwitch("deliveries", SWITCH.deliveries, "The Deliveries view, Delivery in the ＋ window, 📦 on Today, and the Add a delivery command."),
+        ...onlyWhen([deliveryNote()], () => featureOn(s, "deliveries")),
+      ], onOff(() => featureOn(s, "deliveries"))),
       page("📡 Other calendars", "Calendars from elsewhere, shown read-only.", take("calendars"), count(() => s.icsCalendars.length, "calendar", "calendars")),
     ];
     const out: SettingDefinitionItem[] = [group("General", general), group("Features", features)];

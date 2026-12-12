@@ -1,4 +1,7 @@
 import { EventRef, App, FuzzySuggestModal, MarkdownFileInfo, MarkdownView, Menu, normalizePath, Notice, Platform, Plugin, TAbstractFile, TFile, WorkspaceLeaf } from "obsidian";
+import { DeliveryModal, pickPlace } from "./deliveryModal";
+import { Stage, STAGE_LABEL, STAGES, trackingTarget } from "./delivery";
+import { inventoryApi } from "./inventoryBridge";
 import { BrewinSettings, BrewinSettingTab, DEFAULT_SETTINGS, FOLDER_KEYS, IcsCalendar, NEW_CALENDAR_NAME, PROJECTS_CATEGORY, FEATURE_KEYS, FeatureKey, featureOn } from "./settings";
 import { IcsService } from "./icsService";
 import { ExternalEventModal } from "./externalEventModal";
@@ -178,6 +181,7 @@ export default class BrewinTasksPlugin extends Plugin {
       this.queueRefresh();
     });
     CaptureModal.openFocus = (path) => this.openFocus(path);
+    CaptureModal.deliveryMenu = (task, at) => this.deliveryMenu(task, at);
     EventModal.openFocus = (path) => this.openFocus(path);
     CaptureModal.skip = (task) => this.act(() => this.skip(task)).then(() => this.refreshViews());
     CaptureModal.saveSettings = async () => {
@@ -229,6 +233,11 @@ export default class BrewinTasksPlugin extends Plugin {
         if (file) void this.act(async () => ((await this.projects.addTaskList(file.path)) ? `Task list added to ${file.basename}` : `${file.basename} has its task list already`));
         return true;
       },
+    });
+    this.addCommand({
+      id: "brewin-add-delivery",
+      name: "Add a delivery…",
+      checkCallback: (c) => this.featureCommand(c, "deliveries", () => this.newDelivery()),
     });
     this.addCommand({
       id: "brewin-new-project",
@@ -521,6 +530,7 @@ export default class BrewinTasksPlugin extends Plugin {
     this.reminders?.stop();
     this.floating?.destroy();
     CaptureModal.openFocus = null;
+    CaptureModal.deliveryMenu = null;
     EventModal.openFocus = null;
     CaptureModal.skip = null;
     CaptureModal.saveSettings = null;
@@ -1180,9 +1190,103 @@ export default class BrewinTasksPlugin extends Plugin {
     prepare(new CaptureModal(this.app, this.store, this.settings, onCreated))
       .withSwitch((kind, title) => {
         if (kind === "event") new EventModal(this.app, this.events, this.settings, onCreated).withTemplateLibrary(this.templates).withTitle(title).open();
+        else if (kind === "delivery") this.newDelivery(title, onCreated);
         else if (featureOn(this.settings, "projects")) this.newProject(title);
-      }, featureOn(this.settings, "projects"))
+      }, featureOn(this.settings, "projects"), featureOn(this.settings, "deliveries"))
       .open();
+  }
+
+  /** Add a delivery (deliveryModal.ts); with Brewin Inventory installed, the item too. */
+  newDelivery(title = "", onCreated: () => void = () => this.refreshViews()): void {
+    new DeliveryModal(this.app, this.store, onCreated, title).open();
+  }
+
+  /**
+   * A delivery has arrived: stamped with the day, done, and (with Brewin Inventory) the item told, with the
+   * place it went. One step on Undo, the Inventory note and any return reminder included.
+   */
+  async markDelivered(task: Task): Promise<void> {
+    const d = task.delivery;
+    if (!d) return;
+    const inv = d.item ? inventoryApi(this.app) : null;
+    const itemFile = d.item ? this.app.metadataCache.getFirstLinkpathDest(d.item, task.path) : null;
+    let place: string | null = null;
+    if (inv && itemFile) {
+      const picked = await pickPlace(this.app, task.title, inv.places());
+      if (!picked) return;
+      place = picked.place;
+    }
+    const today = todayISO();
+    await this.act(async () => {
+      await this.store.setDelivery(task.path, { ...d, stage: "delivered", delivered: today });
+      const res = await this.store.complete({ ...task, delivery: { ...d, stage: "delivered", delivered: today } });
+      if (!res.ok) return `Marked “${task.title}” delivered, but couldn't tick it off: ${completionRefusal(res)}.`;
+      if (!inv || !itemFile) return `📦 “${task.title}” delivered`;
+      const before = await this.app.vault.read(itemFile);
+      try {
+        const r = await inv.delivered(itemFile.path, { date: today, place });
+        const after = await this.app.vault.read(itemFile);
+        if (after !== before) journal.record({ kind: "text", path: itemFile.path, before, after });
+        return `📦 “${task.title}” delivered${place ? `, in ${place}` : ""}${r.returnBy ? `. Return by ${r.returnBy}${r.reminded ? " (reminder made)" : ""}` : ""}`;
+      } catch (e) {
+        return `📦 “${task.title}” delivered, but Inventory wasn't told: ${(e as Error).message}`;
+      }
+    });
+    this.refreshViews();
+  }
+
+  /** A delivery's stage changed by hand; Delivered goes through `markDelivered`. */
+  async setDeliveryStage(task: Task, stage: Stage): Promise<void> {
+    const d = task.delivery;
+    if (!d || d.stage === stage) return;
+    if (stage === "delivered") return this.markDelivered(task);
+    await this.act(async () => {
+      await this.store.setDelivery(task.path, { ...d, stage, delivered: null });
+      if (task.status === "done") await this.store.reopen(task);
+      return `📦 “${task.title}”: ${STAGE_LABEL[stage].toLowerCase()}`;
+    });
+    this.refreshViews();
+  }
+
+  /** Follow the parcel: the carrier's page for it, or their tracking page with the number copied. */
+  track(task: Task): void {
+    const d = task.delivery;
+    const t = d ? trackingTarget(d.carrier, d.tracking) : null;
+    if (!d || !t) return void new Notice(d?.tracking ? "No carrier set, so there's no page to open. The number is on the task." : "No tracking number yet.");
+    if (t.paste) {
+      void navigator.clipboard.writeText(d.tracking).then(
+        () => new Notice(`Tracking number copied. Paste it on the ${d.carrier} page.`),
+        () => new Notice(`Paste ${d.tracking} on the ${d.carrier} page.`),
+      );
+    }
+    window.open(t.url);
+  }
+
+  /** The stage menu: track it, the next stages, and the item in Inventory. */
+  deliveryMenu(task: Task, at: MouseEvent | HTMLElement | { x: number; y: number }): void {
+    const d = task.delivery;
+    if (!d) return;
+    const menu = new Menu();
+    if (d.tracking || d.carrier) menu.addItem((i) => i.setTitle(d.tracking ? `Track it${d.carrier ? ` (${d.carrier})` : ""}` : "Open the carrier's page").setIcon("external-link").onClick(() => this.track(task)));
+    if (d.tracking) menu.addItem((i) => i.setTitle("Copy the tracking number").setIcon("copy").onClick(() => void navigator.clipboard.writeText(d.tracking).then(() => new Notice("Copied."))));
+    menu.addSeparator();
+    for (const s of STAGES) {
+      menu.addItem((i) =>
+        i.setTitle(STAGE_LABEL[s]).setChecked(s === d.stage).onClick(() => void this.setDeliveryStage(task, s)),
+      );
+    }
+    const inv = d.item ? inventoryApi(this.app) : null;
+    const item = d.item ? this.app.metadataCache.getFirstLinkpathDest(d.item, task.path) : null;
+    if (inv && item) {
+      menu.addSeparator();
+      menu.addItem((i) => i.setTitle("Open it in Inventory").setIcon("package").onClick(() => void inv.open(item.path)));
+    }
+    if (at instanceof MouseEvent) menu.showAtMouseEvent(at);
+    else if (!(at instanceof HTMLElement)) menu.showAtPosition(at);
+    else {
+      const r = at.getBoundingClientRect();
+      menu.showAtPosition({ x: r.left, y: r.bottom });
+    }
   }
 
   /** "New project from template…": pick one, name the project, give it a deadline. */

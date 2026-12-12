@@ -1,4 +1,5 @@
 import { ProjectTaskSource } from "./projectTasks";
+import { Delivery, deliveryFm } from "./delivery";
 import { App, normalizePath, TFile, TFolder } from "obsidian";
 import { BrewinSettings } from "./settings";
 import { applyTaskToFrontmatter, parentLinkpath, sanitizeFilename, taskFromFrontmatter, TASK_TAG, toWikilink } from "./task";
@@ -800,6 +801,19 @@ export class TaskStore {
         if (v === null) delete fm[key];
         else if (v === "") fm[key] = attr.kind === "bool" ? false : null;
         else fm[key] = attrToFrontmatter(attr, v);
+      }
+      fm.modified = todayISO();
+    });
+  }
+
+  /** A delivery's own properties (delivery.ts): empty ones are taken off the note. */
+  async setDelivery(path: string, d: Delivery): Promise<void> {
+    const file = this.app.vault.getAbstractFileByPath(path);
+    if (!(file instanceof TFile)) return;
+    await writeProperties(this.app, file, (fm) => {
+      for (const [k, v] of Object.entries(deliveryFm(d))) {
+        if (v === null || v === undefined || v === "") delete fm[k];
+        else fm[k] = v;
       }
       fm.modified = todayISO();
     });

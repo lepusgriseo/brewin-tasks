@@ -1,5 +1,6 @@
 // Pure data model — no Obsidian imports, so this stays unit-testable.
 
+import type { Delivery } from "./delivery";
 import type { StatusFlag } from "./statusFlags";
 import type { TimeSession } from "./timeTrack";
 import type { AttrValue } from "./attributes";
@@ -36,6 +37,8 @@ export interface Task {
   attrs?: Record<string, AttrValue>;
   /** The attributes whose property the note has at all — with a value or empty. The task window shows these. */
   attrKeys?: string[];
+  /** A delivery's stage, carrier and tracking (`delivery:` and its neighbours); null for an ordinary task. */
+  delivery?: Delivery | null;
   /** ISO "YYYY-MM-DD" do-date, or null. */
   scheduled: string | null;
   /**

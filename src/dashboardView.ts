@@ -1,4 +1,5 @@
 import type { HabitLinkRow } from "./main";
+import { groupDeliveries, isLate, isOpen as deliveryOpen, STAGE_LABEL } from "./delivery";
 import { App, ItemView, Menu, Modal, Notice, Platform, Scope, setIcon, TFile, WorkspaceLeaf, ViewStateResult } from "obsidian";
 import { groupSomeday, nextWeekStart, relativeDay } from "./status";
 import { classify, groupByContext, groupByDate } from "./buckets";
@@ -34,7 +35,7 @@ import { EventModal } from "./eventModal";
 import { featureOn, FeatureKey, PROJECTS_CATEGORY } from "./settings";
 
 /** The views that belong to a feature, shown only while it is on. */
-const VIEW_FEATURE: Partial<Record<DashView, FeatureKey>> = { projects: "projects", goals: "goals", birthdays: "birthdays" };
+const VIEW_FEATURE: Partial<Record<DashView, FeatureKey>> = { projects: "projects", goals: "goals", birthdays: "birthdays", deliveries: "deliveries" };
 function viewOn(s: Parameters<typeof featureOn>[0], view: DashView): boolean {
   const f = VIEW_FEATURE[view];
   return !f || featureOn(s, f);
@@ -1421,6 +1422,10 @@ export class DashboardView extends ItemView {
       this.renderBirthdays(root, today);
       return;
     }
+    if (this.view === "deliveries") {
+      this.renderDeliveries(root, tasks, today);
+      return this.renderBulkBar();
+    }
     if (this.view === "goals") {
       this.renderGoals(root, today);
       return;
@@ -2264,6 +2269,26 @@ export class DashboardView extends ItemView {
   }
 
   /** Birthdays: the year ahead month by month, then everyone whose note still needs a date. */
+  /** 📦 Deliveries: late, today, coming, then going back and the last fortnight's arrivals (folded). */
+  private renderDeliveries(root: HTMLElement, tasks: Task[], today: string): void {
+    const add = root.createEl("button", { cls: "brewin-deliveries-add", text: "＋ Add a delivery" });
+    add.addEventListener("click", () => this.plugin.newDelivery("", () => void this.render()));
+    const g = groupDeliveries(tasks, today);
+    const none = !g.late.length && !g.today.length && !g.coming.length && !g.undated.length && !g.goingBack.length;
+    if (none) root.createDiv({ cls: "brewin-empty", text: this.query.trim() ? "No deliveries match." : "Nothing on its way. Add a delivery when you order something, and it shows here and on the day it's due." });
+    this.section(root, "Late", g.late, "brewin-deliveries-late");
+    this.section(root, "Today", g.today);
+    this.section(root, "Coming", g.coming);
+    this.section(root, "No date yet", g.undated);
+    this.section(root, "Going back", g.goingBack);
+    if (g.delivered.length) {
+      const head = this.sectionHeader(root, "Delivered in the last 14 days", g.delivered.length);
+      const body = root.createDiv();
+      this.foldHeading(head, body, false);
+      g.delivered.forEach((t) => this.taskRow(body, t, true));
+    }
+  }
+
   private renderBirthdays(root: HTMLElement, today: string): void {
     const everyone = this.plugin.birthdays.getPeople();
     if (!everyone.length) {
@@ -3874,6 +3899,21 @@ export class DashboardView extends ItemView {
     items.forEach((t) => this.taskRow(body, t));
   }
 
+  /** 📦 and the stage: tap for the menu (track it, other stages, the Inventory item). */
+  private deliveryChip(meta: HTMLElement, task: Task, today: string): void {
+    const d = task.delivery!;
+    const late = isLate(d, task.due, today);
+    const text = `📦 ${STAGE_LABEL[d.stage]}${late ? " · late" : ""}${d.carrier && deliveryOpen(d.stage) ? ` · ${d.carrier}` : ""}`;
+    const chip = pressable(meta.createSpan({ cls: `brewin-meta-delivery is-${d.stage.replace(/\s+/g, "-")}${late ? " is-late" : ""}`, text }), {
+      label: `Delivery, ${STAGE_LABEL[d.stage].toLowerCase()}${late ? ", late" : ""}: track it or change its stage`,
+    });
+    chip.setAttr("aria-haspopup", "menu");
+    chip.addEventListener("click", (e) => {
+      e.stopPropagation();
+      this.plugin.deliveryMenu(task, chip);
+    });
+  }
+
   private taskRow(parent: HTMLElement, task: Task, isDone = false, isSubtask = false, opts: { triage?: boolean; quickFocus?: boolean } = {}): void {
     const row = parent.createDiv({ cls: "brewin-task-row" + (isSubtask ? " brewin-subtask-row" : "") });
 
@@ -3913,6 +3953,11 @@ export class DashboardView extends ItemView {
         if (task.status === "done") {
           await this.plugin.store.reopen(task);
           return `Reopened “${task.title}”`;
+        }
+        // A delivery that's ticked has arrived: the Delivered flow (place, Inventory) instead.
+        if (task.delivery && featureOn(this.plugin.settings, "deliveries")) {
+          window.setTimeout(() => void this.plugin.markDelivered(task), 0);
+          return null;
         }
         // For a slot task the checkbox ticks the NEXT open slot rather than the whole task.
         const res = await this.plugin.store.complete(task);
@@ -4022,6 +4067,8 @@ export class DashboardView extends ItemView {
         this.go({ view: "all", project: null, flag: flag.id });
       });
     }
+    // A delivery's stage, said in words (late too): tap for tracking and the other stages.
+    if (task.delivery && featureOn(this.plugin.settings, "deliveries")) this.deliveryChip(meta, task, today);
     // Time on it: a running focus clock says so; otherwise what's logged, against any estimate.
     const spent = totalMinutes(task.timeLog ?? []);
     if (this.plugin.timer.isRunning(task.path)) {

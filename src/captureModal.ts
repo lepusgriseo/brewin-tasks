@@ -1,4 +1,5 @@
 import { App, Menu, Modal, Notice, Setting, TFile } from "obsidian";
+import { STAGE_LABEL } from "./delivery";
 import { pickDate } from "./datePicker";
 import { addDays, addMinutesHM, formatHM, formatISO, minutesOfDay, todayISO, todayUTC } from "./dates";
 import { Priority, Status, Task, TaskSlot } from "./types";
@@ -41,6 +42,8 @@ export class CaptureModal extends Modal {
   private static moreOpen = false;
   /** Opens a task's focus window — set by the plugin, which owns the timer. */
   static openFocus: ((path: string) => void) | null = null;
+  /** A delivery's menu (track it, stages, the Inventory item) at a point — set by the plugin. */
+  static deliveryMenu: ((task: Task, at: { x: number; y: number }) => void) | null = null;
   /** "Skip this time" for a repeating task, with Undo — set by the plugin. */
   static skip: ((task: Task) => Promise<void>) | null = null;
   /** Saves settings (a new attribute, a new choice) and redraws the Planner — set by the plugin. */
@@ -58,7 +61,7 @@ export class CaptureModal extends Modal {
   /** True while the modal is redrawing itself, to stop blur handlers re-entering. */
   private rerendering = false;
   /** The one ＋'s Task · Event · Project switch, when the opener offers it. */
-  private switchTo?: { go: (kind: "event" | "project", title: string) => void; projects: boolean };
+  private switchTo?: { go: (kind: "event" | "project" | "delivery", title: string) => void; projects: boolean; deliveries: boolean };
   /** The template library, when one was handed in — drives the picker at the top. */
   private templateLib: TemplateStore | null = null;
   /** The template this task is being created from, if any. */
@@ -182,10 +185,11 @@ export class CaptureModal extends Modal {
     if (sw) {
       // One ＋ for everything: a segmented switch in place of the heading.
       const seg = contentEl.createDiv({ cls: "brewin-view-seg brewin-capture-kind", attr: { role: "group", "aria-label": "What to add" } });
-      const kinds: { id: "task" | "event" | "project"; label: string }[] = [
+      const kinds: { id: "task" | "event" | "project" | "delivery"; label: string }[] = [
         { id: "task", label: "Task" },
         { id: "event", label: "Event" },
         ...(sw.projects ? [{ id: "project" as const, label: "Project" }] : []),
+        ...(sw.deliveries ? [{ id: "delivery" as const, label: "Delivery" }] : []),
       ];
       for (const k of kinds) {
         const b = seg.createEl("button", { text: k.label, cls: k.id === "task" ? "active" : "" });
@@ -931,6 +935,22 @@ export class CaptureModal extends Modal {
       paint(on);
     });
 
+    // A delivery: its stage, carrier and number. The menu closes this window first, so Save can't undo a stage.
+    const dl = this.existing?.delivery;
+    if (this.existing && dl && CaptureModal.deliveryMenu && featureOn(this.settings, "deliveries")) {
+      const ex = this.existing;
+      const line = contentEl.createEl("button", {
+        cls: "brewin-capture-delivery",
+        text: `📦 ${STAGE_LABEL[dl.stage]}${dl.carrier ? ` · ${dl.carrier}` : ""}${dl.tracking ? ` · ${dl.tracking}` : ""}${dl.retailer ? ` · from ${dl.retailer}` : ""}`,
+        attr: { "aria-haspopup": "menu", "aria-label": `Delivery, ${STAGE_LABEL[dl.stage].toLowerCase()}: track it or change its stage` },
+      });
+      line.addEventListener("click", () => {
+        const r = line.getBoundingClientRect();
+        this.close();
+        CaptureModal.deliveryMenu?.(ex, { x: r.left, y: r.bottom });
+      });
+    }
+
     // Planned against actual: the estimate against the time logged on it.
     if (this.existing && featureOn(this.settings, "focus") && (this.existing.estimate || this.existing.timeLog?.length)) {
       const ex = this.existing;
@@ -1006,8 +1026,8 @@ export class CaptureModal extends Modal {
    * Task · Event · Project at the top of a new task's window: the one ＋. Picking Event or Project
    * closes this window and hands what was typed to `go`. Chainable.
    */
-  withSwitch(go: (kind: "event" | "project", title: string) => void, projects = true): this {
-    this.switchTo = { go, projects };
+  withSwitch(go: (kind: "event" | "project" | "delivery", title: string) => void, projects = true, deliveries = false): this {
+    this.switchTo = { go, projects, deliveries };
     return this;
   }
 

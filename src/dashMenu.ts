@@ -1,6 +1,7 @@
 // The dashboard's menu pane: which entries it lists and in what order, what each one counts, the
 // saved filters, and what dropping a task on an entry does. No Obsidian imports → unit-testable.
 
+import { deliveriesToCome } from "./delivery";
 import { attentionTasks, DASH_VIEWS, DashView, inboxTasks, todayAgenda, weekAgenda } from "./views";
 import { isOpen, nextWeekStart } from "./status";
 import { hasContext } from "./contexts";
@@ -79,6 +80,7 @@ export function viewCounts(tasks: Task[], today: string): Record<DashView, numbe
     all: tasks.filter(isOpen).length,
     birthdays: null,
     time: null,
+    deliveries: deliveriesToCome(tasks) || null,
   };
 }
 

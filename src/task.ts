@@ -9,6 +9,7 @@ import { OnCompletion, Priority, RecurrenceAnchor, Status, Task } from "./types"
 import { flagFor, flagToWrite, StatusFlag } from "./statusFlags";
 import { parseStarted, parseTimeLog } from "./timeTrack";
 import { readAttrs, TaskAttribute } from "./attributes";
+import { deliveryOf } from "./delivery";
 
 export const TASK_TAG = "task";
 
@@ -97,6 +98,8 @@ export function taskFromFrontmatter(
     // The user's own attributes — written by the task window, never by applyTaskToFrontmatter.
     attrs: readAttrs(attributes, fm),
     attrKeys: attributes.filter((a) => Object.prototype.hasOwnProperty.call(fm, a.key)).map((a) => a.key),
+    // Written only by the delivery window and the stage chip (taskStore.setDelivery).
+    delivery: deliveryOf(fm),
     scheduled: coerceISO(fm.scheduled),
     endDate: coerceISO(fm.endDate),
     startTime: asHM(fm.startTime),

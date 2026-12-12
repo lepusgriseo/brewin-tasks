@@ -2375,3 +2375,19 @@ body.is-phone .brewin-start-here-buttons button { min-height: 44px; }
 
 /* The ⏱ Time view inside the dashboard: the report's own padding is the dashboard's. */
 .brewin-time-dash.brewin-time { padding: 0; overflow: visible; }
+
+/* Deliveries: the stage chip on a row. Late is said in words; the border only backs it up. */
+.brewin-meta-delivery {
+  color: var(--text-normal);
+  background: color-mix(in srgb, var(--color-blue) 16%, var(--background-primary));
+  border: 1px solid transparent;
+  border-radius: 999px;
+  padding: 0 7px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.brewin-meta-delivery.is-delivered { background: color-mix(in srgb, var(--color-green) 18%, var(--background-primary)); }
+.brewin-meta-delivery.is-missed, .brewin-meta-delivery.is-late { border-color: var(--text-error); }
+.brewin-meta-delivery.is-returning { background: var(--background-modifier-hover); }
+.brewin-capture-delivery { display: block; width: 100%; min-height: 44px; margin: 6px 0; text-align: left; white-space: normal; height: auto; }
+.brewin-deliveries-add { display: block; min-height: 44px; margin: 4px 0 10px; }
