@@ -31,6 +31,9 @@ export interface Delivery {
   delivered: string | null;
   /** The Inventory note, as a link target (no brackets). */
   item: string | null;
+  /** Restocking a consumable already in Inventory: how many are coming, and what was paid in all. */
+  restock?: number | null;
+  paid?: number | null;
 }
 
 type FM = Record<string, unknown>;
@@ -49,7 +52,12 @@ export function deliveryOf(fm: FM | null | undefined): Delivery | null {
   if (!fm) return null;
   const stage = text(fm.delivery).toLowerCase() as Stage;
   if (!STAGES.includes(stage)) return null;
-  return { stage, carrier: text(fm.carrier), tracking: text(fm.tracking).replace(/\s+/g, ""), retailer: text(fm.retailer), ordered: iso(fm.ordered), delivered: iso(fm.delivered), item: unlink(fm.item) };
+  const d: Delivery = { stage, carrier: text(fm.carrier), tracking: text(fm.tracking).replace(/\s+/g, ""), retailer: text(fm.retailer), ordered: iso(fm.ordered), delivered: iso(fm.delivered), item: unlink(fm.item) };
+  const n = Number(text(fm.restock));
+  if (Number.isInteger(n) && n > 0) d.restock = n;
+  const p = Number(text(fm.paid).replace(/[£$€,\s]/g, ""));
+  if (text(fm.paid) && Number.isFinite(p) && p >= 0) d.paid = p;
+  return d;
 }
 export const isDelivery = (fm: FM | null | undefined): boolean => deliveryOf(fm) !== null;
 
@@ -63,6 +71,8 @@ export function deliveryFm(d: Delivery): FM {
     ordered: d.ordered,
     delivered: d.delivered,
     item: d.item ? `[[${d.item}]]` : null,
+    restock: d.restock ?? null,
+    paid: d.paid ?? null,
   };
 }
 

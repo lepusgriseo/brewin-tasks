@@ -330,6 +330,8 @@ It shows on that day like any task, with its stage beside it.
   adds the item too, with its price and category, as *on its way*. When it's delivered you say where it went, and
   Inventory sets its place and the last day to send it back (14 days by default, from Inventory's settings), with a
   reminder. Undo takes all of that back in one step.
+- **Restocking:** *Order more* on a consumable in Brewin Inventory 1.5 opens this window for it, asking how many
+  are coming. When it's delivered, that many are added to what's left.
 - A delivery is a task note with a few more properties (see [What's in a task note](#whats-in-a-task-note)), so
   older versions read it as an ordinary task.
 
@@ -419,6 +421,7 @@ A note tagged `task`, with these properties.
 | `delivery` | a delivery's stage: `ordered`, `dispatched`, `out for delivery`, `delivered`, `missed`, `returning` |
 | `carrier`, `tracking`, `retailer` | who brings it, its tracking number, who it's from |
 | `ordered`, `delivered`, `item` | dates, and a link to its Brewin Inventory note |
+| `restock`, `paid` | restocking a consumable: how many are coming, and what was paid in all |
 
 A project can also have `time_budget` (minutes), `review_every` (weeks) and `reviewed`. Finished tasks move to a
 done folder. Names a file can't hold, such as `Call: dentist`, are made safe, and the heading keeps the whole
@@ -488,7 +491,8 @@ title.
 | `range(from, to)` | done, missed and open over those days, with events and birthdays |
 | `goals()` | goals with their projects and progress |
 | `projects()` | each project's path, name, status, area and goal |
-| `addTask({ title, scheduled, due, body })` | **writes** a task note and returns its path |
+| `addTask({ title, scheduled, due, body, contexts })` | **writes** a task note and returns its path; contexts such as `["shopping"]` |
+| `addDelivery({ title, retailer, restock })` | opens *Add a delivery*, filled in; `restock: { path, name }` restocks a Brewin Inventory consumable |
 
 </details>
 

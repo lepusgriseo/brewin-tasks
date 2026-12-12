@@ -1,5 +1,6 @@
 import { EventRef, App, FuzzySuggestModal, MarkdownFileInfo, MarkdownView, Menu, normalizePath, Notice, Platform, Plugin, TAbstractFile, TFile, WorkspaceLeaf } from "obsidian";
 import { DeliveryModal, pickPlace } from "./deliveryModal";
+import { buildContextIndex, canonicaliseContext } from "./contexts";
 import { Stage, STAGE_LABEL, STAGES, trackingTarget } from "./delivery";
 import { inventoryApi } from "./inventoryBridge";
 import { BrewinSettings, BrewinSettingTab, DEFAULT_SETTINGS, FOLDER_KEYS, IcsCalendar, NEW_CALENDAR_NAME, PROJECTS_CATEGORY, FEATURE_KEYS, FeatureKey, featureOn } from "./settings";
@@ -151,13 +152,24 @@ export default class BrewinTasksPlugin extends Plugin {
      * A plain task made for another plugin (Brewin Inventory's warranty and return reminders): a
      * title, the day it shows up, an optional deadline and a line of body text. Returns the note's path.
      */
-    addTask: async (t: { title: string; scheduled: string | null; due?: string | null; body?: string }): Promise<string> => {
+    addTask: async (t: { title: string; scheduled: string | null; due?: string | null; body?: string; contexts?: string[] }): Promise<string> => {
       const iso = (v: string | null | undefined) => (v && /^\d{4}-\d{2}-\d{2}$/.test(v) ? v : null);
       const title = String(t.title ?? "").trim();
       if (!title) throw new Error("A task needs a title.");
-      const file = await this.store.createTask({ title, scheduled: iso(t.scheduled), due: iso(t.due), priority: "normal", contexts: [], body: t.body });
+      // Contexts as plain words ("shopping"), spelled the way this vault already spells them.
+      const idx = buildContextIndex(this.store.getTasks().flatMap((x) => x.contexts), this.settings.contexts);
+      const contexts = Array.isArray(t.contexts) ? [...new Set(t.contexts.filter((c): c is string => typeof c === "string").map((c) => canonicaliseContext(c.trim().replace(/^@/, ""), idx)).filter(Boolean))] : [];
+      const file = await this.store.createTask({ title, scheduled: iso(t.scheduled), due: iso(t.due), priority: "normal", contexts, body: t.body });
       this.refreshViews();
       return file.path;
+    },
+    /**
+     * Opens Add a delivery, filled in. With `restock`, it restocks that Brewin Inventory consumable
+     * (its path) rather than adding a new item: Delivered then raises its stock.
+     */
+    addDelivery: (o: { title?: string; retailer?: string | null; restock?: { path: string; name: string } } = {}): void => {
+      if (!featureOn(this.settings, "deliveries")) return void new Notice("Deliveries are switched off in Brewin Planner's settings.");
+      new DeliveryModal(this.app, this.store, () => this.refreshViews(), String(o.title ?? ""), { retailer: o.retailer ?? null, restock: o.restock ?? null }).open();
     },
   };
 
@@ -1211,7 +1223,9 @@ export default class BrewinTasksPlugin extends Plugin {
     const inv = d.item ? inventoryApi(this.app) : null;
     const itemFile = d.item ? this.app.metadataCache.getFirstLinkpathDest(d.item, task.path) : null;
     let place: string | null = null;
-    if (inv && itemFile) {
+    // A restock goes on top of what's left: there's no new place to ask for.
+    const restock = d.restock && inv && typeof inv.restocked === "function" ? d.restock : null;
+    if (inv && itemFile && !restock) {
       const picked = await pickPlace(this.app, task.title, inv.places());
       if (!picked) return;
       place = picked.place;
@@ -1224,6 +1238,12 @@ export default class BrewinTasksPlugin extends Plugin {
       if (!inv || !itemFile) return `📦 “${task.title}” delivered`;
       const before = await this.app.vault.read(itemFile);
       try {
+        if (restock && inv.restocked) {
+          const s = await inv.restocked(itemFile.path, { count: restock, paid: d.paid ?? null, date: today });
+          const after = await this.app.vault.read(itemFile);
+          if (after !== before) journal.record({ kind: "text", path: itemFile.path, before, after });
+          return `📦 “${task.title}” delivered: ${restock} more, ${s.stock} now`;
+        }
         const r = await inv.delivered(itemFile.path, { date: today, place });
         const after = await this.app.vault.read(itemFile);
         if (after !== before) journal.record({ kind: "text", path: itemFile.path, before, after });

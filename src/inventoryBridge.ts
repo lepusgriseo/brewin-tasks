@@ -7,6 +7,8 @@ export interface InventoryApi {
   version: 1;
   addItem(o: { name: string; retailer?: string | null; price?: number | null; category?: string | null; arriving: string; ordered?: string | null }): Promise<string>;
   delivered(path: string, o: { date: string; place?: string | null }): Promise<{ returnBy: string | null; reminded: boolean }>;
+  /** Inventory 1.5+: more of a consumable came. */
+  restocked?(path: string, o: { count: number; paid?: number | null; date: string }): Promise<{ stock: number }>;
   places(): string[];
   categories(): string[];
   open(path: string): Promise<void>;

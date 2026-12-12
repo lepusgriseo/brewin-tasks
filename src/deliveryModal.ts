@@ -8,24 +8,45 @@ import { todayISO } from "./dates";
 import type { TaskStore } from "./taskStore";
 
 export class DeliveryModal extends Modal {
-  constructor(app: App, private store: TaskStore, private onCreated: () => void, private title = "") {
+  constructor(
+    app: App,
+    private store: TaskStore,
+    private onCreated: () => void,
+    private title = "",
+    /** From Brewin Inventory: who it's from, and the consumable it restocks. */
+    private preset: { retailer?: string | null; restock?: { path: string; name: string } | null } = {},
+  ) {
     super(app);
   }
 
   onOpen(): void {
     const { contentEl } = this;
     this.modalEl.addClass("brewin-delivery-modal");
-    contentEl.createEl("h3", { text: "Add a delivery" });
     const today = todayISO();
     const inv = inventoryApi(this.app);
+    // Restocking a consumable already in Inventory (Inventory 1.5+): no new item, just how many.
+    const restock = this.preset.restock && inv && typeof inv.restocked === "function" ? this.preset.restock : null;
+    contentEl.createEl("h3", { text: restock ? `Order more ${restock.name}` : "Add a delivery" });
 
     const what = contentEl.createEl("input", { type: "text", cls: "brewin-capture-title", placeholder: "What's coming", attr: { "aria-label": "What's coming" } });
     what.value = this.title;
     window.setTimeout(() => what.focus(), 0);
 
     const field = (name: string, desc = "") => new Setting(contentEl).setName(name).setDesc(desc);
-    let retailer = "";
-    field("From", "The shop or the person sending it.").addText((t) => t.setPlaceholder("Optional").onChange((v) => (retailer = v.trim())));
+    let retailer = this.preset.retailer?.trim() ?? "";
+    field("From", "The shop or the person sending it.").addText((t) => t.setPlaceholder("Optional").setValue(retailer).onChange((v) => (retailer = v.trim())));
+    let count = "";
+    let paidIn = "";
+    if (restock) {
+      field("How many are coming", "Added to what's left in Inventory when it's delivered.").addText((t) => {
+        t.inputEl.setAttr("inputmode", "numeric");
+        t.setPlaceholder("6").onChange((v) => (count = v.trim()));
+      });
+      field("Paid in all", "Optional. Recorded with the restock.").addText((t) => {
+        t.inputEl.setAttr("inputmode", "decimal");
+        t.setPlaceholder("0.00").onChange((v) => (paidIn = v.trim()));
+      });
+    }
     let first = "";
     let due = today;
     const when = contentEl.createDiv({ cls: "brewin-delivery-when setting-item-description" });
@@ -80,7 +101,7 @@ export class DeliveryModal extends Modal {
     let keep = false;
     let price = "";
     let category = "";
-    if (inv) {
+    if (inv && !restock) {
       const extra = contentEl.createDiv({ cls: "brewin-delivery-keep" });
       const rows: HTMLElement[] = [];
       new Setting(contentEl).setName("Something I'll keep").setDesc("Adds it to Brewin Inventory as on its way. When it's delivered, you say where it went.").addToggle((t) =>
@@ -113,10 +134,14 @@ export class DeliveryModal extends Modal {
       if (first && first > due) return void new Notice("The window starts after it ends.");
       const pounds = price.trim() ? Number(price.replace(/[£,\s]/g, "")) : null;
       if (keep && pounds !== null && !Number.isFinite(pounds)) return void new Notice("That price isn't a number. Try 12.50.");
+      const n = Number(count);
+      if (restock && (!Number.isInteger(n) || n < 1)) return void new Notice("How many are coming? A whole number, such as 6.");
+      const paid = paidIn ? Number(paidIn.replace(/[£,\s]/g, "")) : null;
+      if (restock && paid !== null && !Number.isFinite(paid)) return void new Notice("That price isn't a number. Try 7.20.");
       save.disabled = true;
       try {
         const file = await this.store.createTask({ title, scheduled: first && first < due ? first : null, due, priority: "normal", contexts: ["delivery"] });
-        let item: string | null = null;
+        let item: string | null = restock ? itemTarget(restock.path) : null;
         if (keep && inv) {
           try {
             item = itemTarget(await inv.addItem({ name: title, retailer: retailer || null, price: pounds, category: category || null, arriving: due, ordered: /^\d{4}-\d{2}-\d{2}$/.test(ordered) ? ordered : null }));
@@ -124,9 +149,9 @@ export class DeliveryModal extends Modal {
             new Notice(`Added the delivery, but not to Inventory: ${(e as Error).message}`);
           }
         }
-        const d: Delivery = { stage: tracking ? "dispatched" : "ordered", carrier, tracking, retailer, ordered: /^\d{4}-\d{2}-\d{2}$/.test(ordered) ? ordered : null, delivered: null, item };
+        const d: Delivery = { stage: tracking ? "dispatched" : "ordered", carrier, tracking, retailer, ordered: /^\d{4}-\d{2}-\d{2}$/.test(ordered) ? ordered : null, delivered: null, item, ...(restock ? { restock: n, paid } : {}) };
         await this.store.setDelivery(file.path, d);
-        new Notice(`📦 ${title}: expected ${expectedText(first || null, due, today)}${item ? ". In Inventory as on its way" : ""}.`);
+        new Notice(`📦 ${title}: expected ${expectedText(first || null, due, today)}${restock ? `. ${n} more when it comes` : item ? ". In Inventory as on its way" : ""}.`);
         this.onCreated();
         this.close();
       } catch (e) {

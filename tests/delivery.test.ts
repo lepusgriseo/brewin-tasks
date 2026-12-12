@@ -9,6 +9,11 @@ test("delivery: read and written, ordinary tasks left alone", () => {
   assert.deepEqual(d, { stage: "dispatched", carrier: "Evri", tracking: "H0123", retailer: "Shop", ordered: "2026-12-10", delivered: null, item: "Inventory/Kettle" });
   assert.deepEqual(deliveryOf(deliveryFm(d)), d);
   assert.equal(deliveryFm({ ...d, carrier: "" }).carrier, null);
+  const r = deliveryOf({ delivery: "ordered", item: "[[G2 refill]]", restock: 6, paid: "£7.20" })!;
+  assert.equal(r.restock, 6);
+  assert.equal(r.paid, 7.2);
+  assert.deepEqual(deliveryOf(deliveryFm(r)), r);
+  assert.equal(deliveryOf({ delivery: "ordered", restock: "lots" })!.restock, undefined);
 });
 
 test("delivery: stages, tracking links, carrier guesses, late and expected days", () => {
