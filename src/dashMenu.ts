@@ -2,7 +2,7 @@
 // saved filters, and what dropping a task on an entry does. No Obsidian imports → unit-testable.
 
 import { deliveriesToCome } from "./delivery";
-import { attentionTasks, DASH_VIEWS, DashView, inboxTasks, todayAgenda, weekAgenda } from "./views";
+import { anytimeTasks, attentionTasks, DASH_VIEWS, DashView, inboxTasks, todayAgenda, weekAgenda } from "./views";
 import { isOpen, nextWeekStart } from "./status";
 import { hasContext } from "./contexts";
 import { shiftISO } from "./dates";
@@ -63,20 +63,21 @@ export function canHideView(hidden: readonly string[], id: DashView): boolean {
 }
 
 /**
- * The number beside each view: what is still to do there. Review has none — it is a page to
- * read, not a list to clear. Projects and Birthdays are counted by the caller, which has the
- * project and people notes.
+ * The number beside each view: what is still to do there. Projects and Birthdays are counted by
+ * the caller, which has the project and people notes.
  */
 export function viewCounts(tasks: Task[], today: string): Record<DashView, number | null> {
   const att = attentionTasks(tasks, today);
   return {
     today: todayAgenda(tasks, [], today).openCount,
     week: weekAgenda(tasks, today, 7).reduce((n, d) => n + d.tasks.length, 0),
+    calendar: null,
     inbox: inboxTasks(tasks).length,
+    anytime: anytimeTasks(tasks).length,
+    logbook: null,
     projects: null,
     goals: null,
     attention: att.overdue.length + att.slipped.length,
-    review: null,
     all: tasks.filter(isOpen).length,
     birthdays: null,
     time: null,

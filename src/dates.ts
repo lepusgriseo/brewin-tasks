@@ -165,16 +165,6 @@ export function weekdayOrdinalInMonth(d: Date): { fromStart: number; fromEnd: nu
   return { fromStart, fromEnd };
 }
 
-export function isBefore(a: string, b: string): boolean {
-  return a < b; // ISO strings compare lexicographically == chronologically
-}
-export function isAfter(a: string, b: string): boolean {
-  return a > b;
-}
-export function isSameOrBefore(a: string, b: string): boolean {
-  return a <= b;
-}
-
 // ── Time-of-day helpers (for events + week/day calendar) ─────────────
 
 /** Parse "HH:MM" (or "H:MM") → minutes since midnight, or null. */

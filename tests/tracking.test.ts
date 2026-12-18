@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { parseTimeLog } from "../src/timeTrack.ts";
-import { planVsActual, plannedFor, projectEstimates, projectMinutes, sessionsInRange, Trackable } from "../src/tracking.ts";
+import { agoText, lastTimed, planVsActual, plannedFor, projectEstimates, projectMinutes, sessionsInRange, Trackable } from "../src/tracking.ts";
 
 const item = (p: Partial<Trackable> & { path: string; kind: Trackable["kind"] }, log: string[] = []): Trackable => ({
   title: p.path, running: null, projectPath: null, planned: null, category: null, ...p, log: parseTimeLog(log),
@@ -62,3 +62,40 @@ test("a task is compared on its whole log, a repeating event on the period's", (
   assert.deepEqual(r.byKind.task, { planned: 60, actual: 90, unplanned: 0, count: 1 });
   assert.deepEqual(r.byKind.event, { planned: 60, actual: 50, unplanned: 0, count: 1 });
 });
+
+// ── Continue the last timer ────────────────────────────────────────────────────
+
+const at = (iso: string) => new Date(iso).getTime();
+const NOW = at("2026-12-18T12:00:00");
+
+test("the last thing timed is the item whose latest session ended most recently", () => {
+  const a = item({ path: "a.md", kind: "task" }, ["2026-12-18T09:00/09:30", "2026-12-17T09:00/10:00"]);
+  const b = item({ path: "b.md", kind: "event" }, ["2026-12-18T10:00/10:45"]);
+  const c = item({ path: "c.md", kind: "project" }, ["2026-12-16T10:00/11:00"]);
+  assert.equal(lastTimed([a, b, c], NOW)?.path, "b.md");
+});
+
+test("nothing to continue while the clock is running, or when nothing was timed within a week", () => {
+  const a = item({ path: "a.md", kind: "task" }, ["2026-12-18T09:00/09:30"]);
+  const run = item({ path: "r.md", kind: "task", running: NOW - 60000 });
+  assert.equal(lastTimed([a, run], NOW), null);
+  const old = item({ path: "o.md", kind: "task" }, ["2026-12-01T09:00/09:30"]);
+  assert.equal(lastTimed([old], NOW), null);
+  assert.equal(lastTimed([], NOW), null);
+});
+
+test("an item that can't be carried on is passed over for the one before it", () => {
+  const done = item({ path: "done.md", kind: "task" }, ["2026-12-18T11:00/11:30"]);
+  const open = item({ path: "open.md", kind: "task" }, ["2026-12-18T09:00/09:30"]);
+  assert.equal(lastTimed([done, open], NOW, (i) => i.path !== "done.md")?.path, "open.md");
+});
+
+test("how long ago, in a few words", () => {
+  const ago = (min: number) => agoText(NOW, NOW - min * 60000);
+  assert.equal(ago(0), "just now");
+  assert.equal(ago(25), "25m ago");
+  assert.equal(ago(125), "2h ago");
+  assert.equal(ago(24 * 60 + 30), "yesterday");
+  assert.equal(ago(3 * 24 * 60), "3 days ago");
+});
+

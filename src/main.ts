@@ -4,12 +4,14 @@ import { buildContextIndex, canonicaliseContext } from "./contexts";
 import { Stage, STAGE_LABEL, STAGES, trackingTarget } from "./delivery";
 import { inventoryApi } from "./inventoryBridge";
 import { BrewinSettings, BrewinSettingTab, DEFAULT_SETTINGS, FOLDER_KEYS, IcsCalendar, NEW_CALENDAR_NAME, PROJECTS_CATEGORY, FEATURE_KEYS, FeatureKey, featureOn } from "./settings";
+import { cleanTaskWindowFields } from "./taskWindow";
 import { IcsService } from "./icsService";
 import { ExternalEventModal } from "./externalEventModal";
 import { cleanFolder } from "./paths";
 import { collectTags, fieldsOf, TaskStore } from "./taskStore";
 import { CaptureModal } from "./captureModal";
-import { BREWIN_VIEW_TYPE, DashboardView, PROJECT_VIEW_TYPE, ProjectView } from "./dashboardView";
+import { BREWIN_VIEW_TYPE, DashboardView } from "./dashboardView";
+import { PROJECT_VIEW_TYPE, ProjectView } from "./projectView";
 import { pickDate } from "./datePicker";
 import { parentLinkpath, sanitizeFilename, taskFromFrontmatter } from "./task";
 import { EventStore } from "./eventStore";
@@ -18,12 +20,13 @@ import { CALENDAR_VIEW_TYPE, CalendarView } from "./calendarView";
 import { TIME_VIEW_TYPE, TimeView } from "./timeView";
 import { TaskSuggestModal } from "./taskSuggestModal";
 import { ReminderService } from "./reminderService";
+import { FIRED_KEY } from "./reminders";
+import { mergeSettings, snapshot } from "./settingsSync";
 import { BacklogStore } from "./backlogStore";
 import { ConfirmModal } from "./confirmModal";
-import { addMinutesHM, coerceISO, formatHM, isoWeekOf, minutesOfDay, nowMinutes, shortDate, todayISO, weekRange } from "./dates";
+import { addMinutesHM, coerceISO, formatHM, minutesOfDay, nowMinutes, shortDate, todayISO } from "./dates";
 import { eventsToItems, projectTasksToItems, tasksToItems } from "./calendarItem";
-import { attentionTasks, expandRecurringTasks, formatWeekTaskBlock, groupByProject, unscheduledTasks, weekTaskReview } from "./views";
-import { fillSection, isLiveReview } from "./section";
+import { attentionTasks, expandRecurringTasks, groupByProject, movedNote, unscheduledTasks } from "./views";
 import { autoScheduleDay, freeGapsToday } from "./autoSchedule";
 import { CalendarItem, Task } from "./types";
 import { postponeChoices } from "./postpone";
@@ -70,9 +73,6 @@ const sleep = (ms: number) => new Promise<void>((r) => window.setTimeout(r, ms))
 
 /** Bump when TASK_PROPERTY_TYPES gains a property, so the types are set again on the next load. */
 const PROPERTY_TYPES_VERSION = 3; // 2: `top` · 3: `recurrence_from`
-
-/** Heading the weekly-review command fills. Must match `_Template/Weekly Review.md`. */
-const TASK_SECTION_HEADING = "### Tasks this week";
 
 /** A sibling plugin, through Obsidian's plugin registry (not in the public typings); undefined when absent. */
 function installedPlugin(app: App, id: string): unknown {
@@ -329,16 +329,18 @@ export default class BrewinTasksPlugin extends Plugin {
     });
     this.addCommand({
       id: "brewin-reschedule-overdue",
-      name: "Reschedule overdue to today",
+      name: "Move late tasks to today",
       callback: async () => {
-        const overdue = attentionTasks(this.store.getTasks(), todayISO()).overdue;
-        if (!overdue.length) {
-          new Notice("Nothing overdue.");
+        const today = todayISO();
+        const { overdue, slipped } = attentionTasks(this.store.getTasks(), today);
+        const late = [...overdue, ...slipped];
+        if (!late.length) {
+          new Notice("Nothing is late.");
           return;
         }
         await this.act(async () => {
-          const n = await this.store.bulkReschedule(overdue, todayISO());
-          return `Rescheduled ${n} task${n === 1 ? "" : "s"} to today`;
+          const n = await this.store.bulkReschedule(late, today);
+          return `Moved ${n} task${n === 1 ? "" : "s"} to today${movedNote(late, today, today)}`;
         });
         this.refreshViews();
       },
@@ -359,11 +361,6 @@ export default class BrewinTasksPlugin extends Plugin {
           "Search tasks…"
         ).open();
       },
-    });
-    this.addCommand({
-      id: "brewin-test-reminder",
-      name: "Test a reminder",
-      callback: () => this.reminders.testFire(),
     });
     this.addCommand({ id: "brewin-open-calendar", name: "Open calendar", callback: () => this.activateCalendar() });
     this.addCommand({ id: "brewin-focus-timer", name: "Focus timer…", checkCallback: (c) => this.featureCommand(c, "focus", () => this.pickFocus()) });
@@ -400,24 +397,6 @@ export default class BrewinTasksPlugin extends Plugin {
     });
     this.addCommand({ id: "brewin-archive-past-events", name: "Archive past events", callback: () => this.archivePastEventsFlow() });
     this.addCommand({ id: "brewin-open-time", name: "Open time report", callback: () => this.activateTime() });
-    this.addCommand({
-      id: "brewin-auto-schedule-today",
-      name: "Auto-schedule today's free time",
-      callback: async () => {
-        await this.act(async () => this.autoScheduleMessage(await this.autoScheduleToday()));
-        this.refreshViews();
-      },
-    });
-    this.addCommand({
-      id: "brewin-insert-week-task-summary",
-      name: "Insert this week's task summary",
-      checkCallback: (checking) => {
-        const file = this.app.workspace.getActiveFile();
-        const ok = !!file && file.extension === "md";
-        if (ok && !checking) void this.insertWeekTaskSummary(file);
-        return ok;
-      },
-    });
 
     this.app.workspace.onLayoutReady(() => this.registerTemplateCommands());
     // Other calendars: fetched once the vault is up, then every half hour while Obsidian is open.
@@ -716,7 +695,7 @@ export default class BrewinTasksPlugin extends Plugin {
     return steps.find((s) => s.projectPath === path && s.line === line) ?? null;
   }
 
-  /** The step on a note's line (from a calendar chip or a review row); the note itself when it's gone. */
+  /** The step on a note's line (from a calendar chip or a week-list row); the note itself when it's gone. */
   async openStepAt(path: string, line: number, onChange?: () => void): Promise<void> {
     const step = await this.findStep(path, line);
     if (step) return this.openStep(step, onChange);
@@ -1472,8 +1451,7 @@ export default class BrewinTasksPlugin extends Plugin {
   /**
    * Fill today's free gaps with unscheduled tasks — priority first, same-context tasks kept
    * adjacent (see `autoSchedule.ts`). Never reaches into the past: the search window starts at
-   * "now" when that's later than the configured start. Shared by the command and the Today
-   * view's button so the two can never disagree about what "auto-schedule" does.
+   * "now" when that's later than the configured start. Plan my day's "Fill free time" button runs it.
    */
   async autoScheduleToday(): Promise<{ scheduled: number; unplaced: number }> {
     const s = this.settings;
@@ -1521,49 +1499,6 @@ export default class BrewinTasksPlugin extends Plugin {
       return;
     }
     new CaptureModal(this.app, this.store, this.settings, () => this.refreshViews(), task).open();
-  }
-
-  /**
-   * Which ISO week a review note is about: its `Week:` frontmatter, else a `YYYY-Www` in the
-   * filename, else the current ISO week (with a heads-up). Returns the week label and its
-   * Mon–Sun bounds, or null when nothing resolves.
-   */
-  private resolveReviewWeek(file: TFile): { label: string; start: string; end: string } | null {
-    const fmWeek: unknown = this.app.metadataCache.getFileCache(file)?.frontmatter?.Week;
-    const fromFm = fmWeek != null ? weekRange(String(fmWeek)) : null;
-    if (fromFm) return { label: String(fmWeek).trim(), ...fromFm };
-
-    const nameLabel = /(\d{4}-W\d{2})/.exec(file.basename)?.[1];
-    const fromName = nameLabel ? weekRange(nameLabel) : null;
-    if (fromName) return { label: nameLabel!, ...fromName };
-
-    const label = isoWeekOf(todayISO());
-    const fromToday = weekRange(label);
-    if (fromToday) {
-      new Notice(`No Week: frontmatter — using the current ISO week ${label}.`);
-      return { label, ...fromToday };
-    }
-    new Notice("Couldn't work out which week to summarise.");
-    return null;
-  }
-
-  /** Write a frozen summary of the week's tasks (done / missed / still open) into `file`. */
-  async insertWeekTaskSummary(file: TFile): Promise<void> {
-    if (isLiveReview(await this.app.vault.read(file))) {
-      new Notice("This review shows its tasks live — nothing to insert. Its 📌 button freezes the week.");
-      return;
-    }
-    const week = this.resolveReviewWeek(file);
-    if (!week) return;
-    const review = weekTaskReview(this.store.getTasks(), week.start, week.end, todayISO());
-    const block = formatWeekTaskBlock(review, {
-      weekLabel: week.label,
-      startISO: week.start,
-      endISO: week.end,
-      generatedISO: todayISO(),
-    });
-    await this.app.vault.process(file, (data) => fillSection(data, TASK_SECTION_HEADING, block));
-    new Notice(`Task summary for ${week.label} inserted.`);
   }
 
   async scheduleActive(): Promise<void> {
@@ -1783,7 +1718,23 @@ export default class BrewinTasksPlugin extends Plugin {
     // A copy of the defaults: merged as they are, a setting the saved data lacked would be the default's
     // own array, and pushing to it (a category, a fired reminder) changed the defaults themselves.
     // (A JSON copy, not structuredClone, which older iPhones' WebKit lacks.)
-    this.settings = Object.assign(JSON.parse(JSON.stringify(DEFAULT_SETTINGS)) as BrewinSettings, (await this.loadData()) as Partial<BrewinSettings> | null);
+    const fresh = Object.assign(JSON.parse(JSON.stringify(DEFAULT_SETTINGS)) as BrewinSettings, (await this.loadData()) as Partial<BrewinSettings> | null);
+    // What the file held, before this device tidies it: a save writes only what differs from this.
+    this.synced = snapshot(fresh as unknown as Record<string, unknown>);
+    // Filled in place: the stores were handed this very object, so a new one would leave them on the old.
+    if (!this.settings) this.settings = fresh;
+    else {
+      const mine = this.settings as unknown as Record<string, unknown>;
+      for (const key of Object.keys(mine)) delete mine[key];
+      Object.assign(this.settings, fresh);
+    }
+    // Which reminders have fired is this device's own (it was a setting once, so each device's copy
+    // overwrote the other's): an old file's list is taken on, once, then dropped from the settings.
+    const legacyFired = (this.settings as unknown as Record<string, unknown>).remindersFired;
+    delete (this.settings as unknown as Record<string, unknown>).remindersFired;
+    if (Array.isArray(legacyFired) && this.app.loadLocalStorage(FIRED_KEY) === null) {
+      this.app.saveLocalStorage(FIRED_KEY, JSON.stringify(legacyFired.filter((s): s is string => typeof s === "string")));
+    }
     // Folders as Obsidian spells paths — data synced from a Windows machine, or typed with a slash at
     // the end, otherwise matches no note at all.
     for (const key of FOLDER_KEYS) {
@@ -1809,21 +1760,57 @@ export default class BrewinTasksPlugin extends Plugin {
     this.settings.projectAttributes = sanitizeAttributes(this.settings.projectAttributes);
     const feats = (this.settings.features ?? {}) as Partial<Record<FeatureKey, unknown>>;
     this.settings.features = Object.fromEntries(FEATURE_KEYS.map((k) => [k, feats[k] !== false])) as Record<FeatureKey, boolean>;
+    this.settings.taskWindowFields = cleanTaskWindowFields(this.settings.taskWindowFields);
     const cap = Number(this.settings.projectCap);
     this.settings.projectCap = Number.isFinite(cap) && cap >= 0 ? Math.round(cap) : DEFAULT_SETTINGS.projectCap;
     // 1.60 keeps every view's list-or-board choice in one place; Week's and Projects' came first.
     this.settings.layouts = { ...(this.settings.layouts ?? {}) };
-    this.settings.layouts.week ??= this.settings.weekLayout;
-    this.settings.layouts.projects ??= this.settings.projectsLayout;
+    // The two keys it replaces are read once, then dropped from the settings (the next save removes them).
+    const old = this.settings as unknown as Record<string, unknown>;
+    const layout = (v: unknown): "list" | "board" => (v === "board" ? "board" : "list");
+    this.settings.layouts.week ??= layout(old.weekLayout);
+    this.settings.layouts.projects ??= layout(old.projectsLayout);
+    delete old.weekLayout;
+    delete old.projectsLayout;
     this.settings.boardBy = { ...(this.settings.boardBy ?? {}) };
   }
 
-  async saveSettings(): Promise<void> {
-    await this.saveData(this.settings);
-    // Statuses, attributes and folders shape how notes are read as tasks.
-    this.store?.invalidate();
-    // A new attribute gets its property type straight away (only where Obsidian has none).
-    if (this.settings.attributes.length) void this.applyPropertyTypes({ quiet: true, attributesOnly: true });
+  /** What the settings file held when this device last read or wrote it. */
+  private synced: Record<string, unknown> = {};
+  /** Saves and reloads go one after another, so one can't read the file between another's read and write. */
+  private settingsQueue: Promise<unknown> = Promise.resolve();
+
+  /**
+   * Obsidian Sync shares this file with the user's other devices, and they used to write all of it, so the
+   * last to save won every setting. Only what changed here is written, laid over the file as it is now.
+   */
+  saveSettings(): Promise<void> {
+    const run = async () => {
+      const disk = Object.assign(JSON.parse(JSON.stringify(DEFAULT_SETTINGS)) as BrewinSettings, (await this.loadData()) as Partial<BrewinSettings> | null) as unknown as Record<string, unknown>;
+      const mine = this.settings as unknown as Record<string, unknown>;
+      await this.saveData(mergeSettings(disk, this.synced, mine));
+      this.synced = snapshot(mine);
+      // Statuses, attributes and folders shape how notes are read as tasks.
+      this.store?.invalidate();
+      // A new attribute gets its property type straight away (only where Obsidian has none).
+      if (this.settings.attributes.length) void this.applyPropertyTypes({ quiet: true, attributesOnly: true });
+    };
+    const done = this.settingsQueue.then(run, run);
+    this.settingsQueue = done.catch(() => undefined);
+    return done;
+  }
+
+  /** The settings file changed under us (Obsidian Sync brought another device's): read it again and redraw. */
+  onExternalSettingsChange(): Promise<void> {
+    const run = async () => {
+      await this.loadSettings();
+      this.store?.invalidate();
+      this.reminders?.markStale();
+      this.refreshViews();
+    };
+    const done = this.settingsQueue.then(run, run);
+    this.settingsQueue = done.catch(() => undefined);
+    return done;
   }
 }
 

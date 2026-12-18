@@ -32,6 +32,21 @@ const WEEKDAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 const KIND_LABEL: Record<TrackKind, string> = { task: "Tasks", event: "Events", project: "Projects" };
 const KIND_PLAN: Record<TrackKind, string> = { task: "estimated", event: "booked", project: "budgeted" };
 
+/**
+ * What the Time tab totals over a stretch: events by category, and focus sessions on tasks and projects
+ * under the focus category. The calendar's time row reads the same, so the two never disagree.
+ */
+export function timeTotals(plugin: BrewinTasksPlugin, items: Trackable[], from: string, to: string, projected: boolean) {
+  const s = plugin.settings;
+  const category = s.timerCategory.trim() || "Focus";
+  // Sessions on an event are inside the event's own booked time, so only tasks' and projects' count.
+  const sessions = sessionsInRange(items.filter((i) => i.kind !== "event"), from, to, plugin.events.filedSessions());
+  const events = [...plugin.events.getEvents(), ...sessionsAsEvents(sessions, category)];
+  const budget = timeBudget(events, from, to, s.trackedDayHours * 60, projected ? nowMinutes() : undefined);
+  const totals = s.showUnallocated ? budget.totals : totalsByCategory(events, from, to);
+  return { events, budget, totals };
+}
+
 export class TimeReport {
   period: Period = "week";
   tab: Tab = "plan";
@@ -168,11 +183,7 @@ export class TimeReport {
   private renderTime(root: HTMLElement, items: Trackable[], from: string, to: string, projected: boolean): void {
     const s = this.plugin.settings;
     const category = s.timerCategory.trim() || "Focus";
-    // Sessions on an event are inside the event's own booked time, so only tasks' and projects' count.
-    const sessions = sessionsInRange(items.filter((i) => i.kind !== "event"), from, to, this.plugin.events.filedSessions());
-    const events = [...this.plugin.events.getEvents(), ...sessionsAsEvents(sessions, category)];
-    const budget = timeBudget(events, from, to, s.trackedDayHours * 60, projected ? nowMinutes() : undefined);
-    const totals = s.showUnallocated ? budget.totals : totalsByCategory(events, from, to);
+    const { events, budget, totals } = timeTotals(this.plugin, items, from, to, projected);
     this.hero(root, formatDuration(grandTotalMinutes(totals)), "tracked this " + this.period);
     renderTimeBars(root, totals, (c) => categoryColor(s, c), s.showUnallocated ? { minutes: budget.unallocated, capacity: budget.capacity } : undefined);
     if (this.period !== "week") renderWeekTrend(root, weeklyTotals(events, from, to));

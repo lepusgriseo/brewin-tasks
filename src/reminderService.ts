@@ -8,6 +8,8 @@ import {
   digestSource,
   dueReminders,
   DueReminder,
+  FIRED_KEY,
+  parseFired,
   parseRemindField,
   pruneFired,
   relativeLabel,
@@ -86,7 +88,7 @@ export class ReminderService {
       this.stale = true;
       this.snoozed = this.snoozed.filter((sn) => sn.at >= DAY_MINUTES).map((sn) => ({ ...sn, at: sn.at - DAY_MINUTES }));
       this.lastTick = null;
-      void this.persistFired(pruneFired(s.remindersFired, today));
+      this.persistFired(pruneFired(this.loadFired(), today));
     }
 
     // First tick of a session has no previous bound. Look back only as far as the grace
@@ -100,7 +102,8 @@ export class ReminderService {
       this.stale = false;
     }
 
-    const fired = new Set(s.remindersFired);
+    const firedBefore = this.loadFired();
+    const fired = new Set(firedBefore);
     const due = dueReminders(this.sources, { from, to: now }, {
       lead: s.reminderLeadMinutes,
       atStart: s.reminderAtStart,
@@ -119,13 +122,21 @@ export class ReminderService {
     for (const sn of wokenUp) this.fire(sn.due, true);
 
     if (due.length) {
-      void this.persistFired([...s.remindersFired, ...due.map((d) => d.id)]);
+      this.persistFired([...firedBefore, ...due.map((d) => d.id)]);
     }
   }
 
-  private async persistFired(ids: string[]): Promise<void> {
-    this.plugin.settings.remindersFired = [...new Set(ids)];
-    await this.plugin.saveSettings();
+  /** Which reminders have fired today, on this device: each device fires its own, so it isn't a synced setting. */
+  private loadFired(): string[] {
+    return parseFired(this.plugin.app.loadLocalStorage(FIRED_KEY));
+  }
+
+  private persistFired(ids: string[]): void {
+    try {
+      this.plugin.app.saveLocalStorage(FIRED_KEY, JSON.stringify([...new Set(ids)]));
+    } catch {
+      // Storage full: the worst case is a reminder showing twice, which beats failing the tick.
+    }
   }
 
   // ── sources ────────────────────────────────────────────────────────────────
@@ -215,7 +226,7 @@ export class ReminderService {
       const fitness = cross ? this.plugin.backlog.readFitnessBacklog() : { missedSessionsCount: 0 };
       const digest = digestSource(digestAt, {
         dueCount: dueToday,
-        overdueCount: agenda.overdue.length,
+        lateCount: agenda.overdue.length + agenda.carried.length,
         habitsBehindCount: habits.habitsBehind,
         fitnessMissedCount: fitness.missedSessionsCount,
         birthdays,
@@ -246,6 +257,8 @@ export class ReminderService {
 
     // duration 0 → the notice stays until it's acted on, which is the whole point.
     const notice = new Notice(frag, 0);
+    // It stays until acted on, so CSS starts it below the view's controls rather than over them.
+    notice.containerEl.addClass("brewin-reminder-notice");
     const actions = wrap.createDiv({ cls: "brewin-reminder-actions" });
 
     if (due.source.path) {

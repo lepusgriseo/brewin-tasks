@@ -4,6 +4,7 @@ import {
   digestSource,
   DigestCounts,
   dueReminders,
+  parseFired,
   parseRemindField,
   parseRemindStart,
   previewTimes,
@@ -92,6 +93,14 @@ test("lead and start are separate ids for the same item", () => {
   assert.notEqual(reminderId("k", "lead", "2026-08-01"), a);
 });
 
+test("the per-device fired list reads back, and shrugs off anything else", () => {
+  assert.deepEqual(parseFired(JSON.stringify(["a|1", "b|2"])), ["a|1", "b|2"]);
+  assert.deepEqual(parseFired(JSON.stringify(["a|1", 7, null])), ["a|1"]);
+  assert.deepEqual(parseFired(null), []); // never stored
+  assert.deepEqual(parseFired("not json"), []);
+  assert.deepEqual(parseFired(JSON.stringify({ a: 1 })), []);
+});
+
 test("pruneFired keeps only today's ids", () => {
   const kept = pruneFired(
     [reminderId("a", "lead", TODAY), reminderId("b", "start", "2026-07-30"), reminderId("c", "lead", TODAY)],
@@ -162,7 +171,7 @@ test("parseRemindField reads the forms a person would type", () => {
 
 const digestCounts = (p: Partial<DigestCounts> = {}): DigestCounts => ({
   dueCount: 0,
-  overdueCount: 0,
+  lateCount: 0,
   habitsBehindCount: 0,
   fitnessMissedCount: 0,
   ...p,
@@ -170,8 +179,8 @@ const digestCounts = (p: Partial<DigestCounts> = {}): DigestCounts => ({
 
 test("the digest only exists when there's something to say", () => {
   assert.equal(digestSource(8 * 60, digestCounts()), null);
-  const d = digestSource(8 * 60, digestCounts({ dueCount: 3, overdueCount: 1 }))!;
-  assert.equal(d.subtitle, "1 overdue · 3 due today");
+  const d = digestSource(8 * 60, digestCounts({ dueCount: 3, lateCount: 1 }))!;
+  assert.equal(d.subtitle, "1 late · 3 due today");
   assert.equal(d.leadOverride, 0); // fires at its time, never early
 });
 
@@ -189,9 +198,9 @@ test("the digest pluralises singular counts correctly", () => {
 test("the digest composes all four counts together, in order", () => {
   const d = digestSource(
     8 * 60,
-    digestCounts({ overdueCount: 1, dueCount: 2, habitsBehindCount: 3, fitnessMissedCount: 4 })
+    digestCounts({ lateCount: 1, dueCount: 2, habitsBehindCount: 3, fitnessMissedCount: 4 })
   )!;
-  assert.equal(d.subtitle, "1 overdue · 2 due today · 3 habits behind · 4 fitness sessions missed");
+  assert.equal(d.subtitle, "1 late · 2 due today · 3 habits behind · 4 fitness sessions missed");
 });
 
 test("relativeLabel reads naturally", () => {

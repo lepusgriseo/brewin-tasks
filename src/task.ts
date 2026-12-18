@@ -68,12 +68,6 @@ function asSlotLog(v: unknown): Record<string, string[]> {
   return out;
 }
 
-/** True if the metadata cache tags for a note mark it as a Brewin task. */
-export function hasTaskTag(tags: string[] | undefined): boolean {
-  if (!tags) return false;
-  return tags.some((t) => t.replace(/^#/, "") === TASK_TAG);
-}
-
 /**
  * Build a Task from a raw frontmatter record. `title` defaults to the note basename. `flags` are
  * the user's status flags from settings; without them a `flag:` is not read.
@@ -129,6 +123,7 @@ export function taskFromFrontmatter(
     month: fm.month ? String(fm.month).trim() || null : null,
     week: fm.week ? String(fm.week).trim() || null : null,
     top: coerceISO(fm.top),
+    evening: coerceISO(fm.evening),
   };
 }
 
@@ -235,6 +230,9 @@ export function applyTaskToFrontmatter(fm: Record<string, unknown>, task: Task):
   // Written only while starred, so an ordinary note never grows the property.
   if (task.top) fm.top = task.top;
   else delete fm.top;
+  // The same: only while marked.
+  if (task.evening) fm.evening = task.evening;
+  else delete fm.evening;
 }
 
 export function isRecurring(task: Task): boolean {

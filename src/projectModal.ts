@@ -25,7 +25,6 @@ export class ProjectModal extends Modal {
   private goal: string;
   private started: string;
   private due: string;
-  private reviewEvery: string;
   /** Its time budget as typed: "20h", "90m", "1h30". */
   private budget: string;
   private doneLooksLike = "";
@@ -55,7 +54,6 @@ export class ProjectModal extends Modal {
     this.goal = p?.goal ?? "";
     this.started = p?.started ?? (p ? "" : todayISO());
     this.due = p?.due ?? "";
-    this.reviewEvery = p?.reviewEvery ? String(p.reviewEvery) : "";
     this.budget = p?.timeBudget ? formatEstimate(p.timeBudget) : "";
     if (p) {
       const values = plugin.projects.attrsOf(p.path);
@@ -164,15 +162,6 @@ export class ProjectModal extends Modal {
         .addText((t) => t.setPlaceholder("Measure the plot").setValue(this.firstStep).onChange((v) => (this.firstStep = v)));
     }
 
-    new Setting(contentEl)
-      .setName("Review every")
-      .setDesc("Weeks between this project's own reviews, shown in the weekly Review when one is due. Empty for none.")
-      .addText((t) => {
-        t.inputEl.inputMode = "numeric";
-        t.inputEl.addClass("brewin-project-every");
-        t.setPlaceholder("2").setValue(this.reviewEvery).onChange((v) => (this.reviewEvery = v));
-        t.inputEl.insertAdjacentText("afterend", " weeks");
-      });
 
     new Setting(contentEl)
       .setName("Time budget")
@@ -409,8 +398,6 @@ export class ProjectModal extends Modal {
     const name = this.name.trim();
     if (!name) return void new Notice("Give the project a name first.");
     if (this.due && this.started && this.due < this.started) return void new Notice("The deadline is before the day it started.");
-    const every = this.reviewEvery.trim() ? Number(this.reviewEvery.trim()) : null;
-    if (every !== null && !(Number.isInteger(every) && every >= 1 && every <= 52)) return void new Notice("Review every: a whole number of weeks, 1 to 52.");
     const budget = this.budget.trim() ? parseEstimate(this.budget) : null;
     if (this.budget.trim() && budget === null) return void new Notice("Time budget: try 20h, 90m or 1h30.");
     this.saving = true;
@@ -436,7 +423,6 @@ export class ProjectModal extends Modal {
                 goal: this.goal,
                 started: this.started || null,
                 due: this.due || null,
-                ...(every !== (p.reviewEvery ?? null) ? { review_every: every } : {}),
                 ...(budget !== (p.timeBudget ?? null) ? { time_budget: budget } : {}),
               },
               attrs,
@@ -462,7 +448,7 @@ export class ProjectModal extends Modal {
           await this.plugin.act(async () => {
             const made = await this.plugin.projects.create(np, this.template);
             if (milestones.length) await this.plugin.projects.setMilestones(made.path, milestones);
-            if (every || budget) await this.plugin.projects.setFields(made.path, { ...(every ? { review_every: every } : {}), ...(budget ? { time_budget: budget } : {}) });
+            if (budget) await this.plugin.projects.setFields(made.path, { time_budget: budget });
             file = made;
             return `Started “${made.basename}”${this.template ? ` from ${this.template.name}` : ""}`;
           });

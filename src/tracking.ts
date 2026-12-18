@@ -268,3 +268,42 @@ export function sessionsToItems(sessions: readonly SessionItem[], category: stri
     return { kind: "session", path, title: `⏱ ${title}`, date: s.day, allDay: false, start, end, done: true, category, recurring: false };
   });
 }
+
+export interface LastTimed {
+  path: string;
+  title: string;
+  kind: TrackKind;
+  /** Epoch ms its last session ended. */
+  endedAt: number;
+}
+
+/** A week: further back than this, "continue" would be a guess. */
+export const CONTINUE_WITHIN_MS = 7 * 86400000;
+
+/**
+ * What the clock was last on: the item whose latest session ended most recently, if that was within a
+ * week and the clock isn't running now. `usable` leaves out what can't be carried on (a finished task).
+ */
+export function lastTimed(items: readonly Trackable[], now: number, usable: (item: Trackable) => boolean = () => true): LastTimed | null {
+  if (items.some((i) => i.running != null)) return null;
+  let best: LastTimed | null = null;
+  for (const item of items) {
+    if (!usable(item)) continue;
+    for (const s of item.log) {
+      if (s.end > now || now - s.end > CONTINUE_WITHIN_MS) continue;
+      if (!best || s.end > best.endedAt) best = { path: item.path, title: item.title, kind: item.kind, endedAt: s.end };
+    }
+  }
+  return best;
+}
+
+/** "5m ago" · "2h ago" · "yesterday" · "3 days ago" — how long since `ms`. */
+export function agoText(now: number, ms: number): string {
+  const min = Math.max(0, Math.round((now - ms) / 60000));
+  if (min < 1) return "just now";
+  if (min < 60) return `${min}m ago`;
+  const h = Math.floor(min / 60);
+  if (h < 24) return `${h}h ago`;
+  const d = Math.floor(h / 24);
+  return d === 1 ? "yesterday" : `${d} days ago`;
+}

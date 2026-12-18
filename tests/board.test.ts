@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { boardColumns, boardDrop, boardFields, BoardContext } from "../src/board.ts";
+import { boardColumns, boardDrop, boardFields, BoardContext, quadrantOf } from "../src/board.ts";
 import { Task } from "../src/types.ts";
 import { TaskAttribute } from "../src/attributes.ts";
 import { StatusFlag } from "../src/statusFlags.ts";
@@ -24,7 +24,7 @@ const ctx: BoardContext = { flags: [waiting, cancelled], attributes: [energy, pa
 const titles = (cols: { key: string; tasks: Task[] }[]) => cols.map((c) => [c.key, c.tasks.map((t) => t.title)]);
 
 test("boardFields: day only for the Week view; number and date attributes left out", () => {
-  assert.deepEqual(boardFields([energy, parts, cost], false).map((f) => f.field), ["status", "context", "priority", "project", "attr:energy", "attr:needs_parts"]);
+  assert.deepEqual(boardFields([energy, parts, cost], false).map((f) => f.field), ["status", "context", "priority", "project", "matrix", "attr:energy", "attr:needs_parts"]);
   assert.equal(boardFields([], true)[0].field, "day");
 });
 
@@ -79,3 +79,40 @@ test("boardDrop: priority, project and attributes", () => {
   assert.deepEqual(boardDrop("attr:energy", task({}), "attrval:", "attrval:high", ctx), { kind: "attr", attr: energy, value: "high" });
   assert.deepEqual(boardDrop("attr:needs_parts", task({}), "attrval:yes", "attrval:", ctx), { kind: "attr", attr: parts, value: null });
 });
+
+// ── The urgent × important matrix ──────────────────────────────────────────────
+
+const TODAY = "2026-12-18";
+
+test("a task's square: important is high priority; urgent is planned for today or earlier, or a deadline within two days", () => {
+  assert.equal(quadrantOf({ priority: "high", scheduled: TODAY, due: null }, TODAY), "do");
+  assert.equal(quadrantOf({ priority: "normal", scheduled: TODAY, due: null }, TODAY), "quick");
+  assert.equal(quadrantOf({ priority: "high", scheduled: "2026-12-10", due: null }, TODAY), "do"); // slipped
+  assert.equal(quadrantOf({ priority: "high", scheduled: "2026-12-30", due: null }, TODAY), "plan");
+  assert.equal(quadrantOf({ priority: "low", scheduled: null, due: "2026-12-20" }, TODAY), "quick"); // deadline in two days
+  assert.equal(quadrantOf({ priority: "low", scheduled: null, due: "2026-12-21" }, TODAY), "later");
+  assert.equal(quadrantOf({ priority: "high", scheduled: null, due: null }, TODAY), "plan");
+  assert.equal(quadrantOf({ priority: "normal", scheduled: null, due: null }, TODAY), "later");
+});
+
+test("matrix columns: four squares in reading order, each with what it means, every one present", () => {
+  const tasks = [
+    task({ title: "A", priority: "high", scheduled: TODAY }),
+    task({ title: "B", priority: "high" }),
+    task({ title: "C", scheduled: TODAY }),
+    task({ title: "D" }),
+  ];
+  const cols = boardColumns("matrix", tasks, { ...ctx, today: TODAY });
+  assert.deepEqual(titles(cols), [["matrix:do", ["A"]], ["matrix:plan", ["B"]], ["matrix:quick", ["C"]], ["matrix:later", ["D"]]]);
+  assert.ok(cols.every((c) => !!c.hint));
+  assert.deepEqual(titles(boardColumns("matrix", [], { ...ctx, today: TODAY })).map((c) => c[1]), [[], [], [], []]);
+});
+
+test("a card dropped on the matrix is refused with the reason, and a drop on its own square does nothing", () => {
+  const t = task({ title: "A", priority: "high", scheduled: TODAY });
+  const drop = boardDrop("matrix", t, "matrix:do", "matrix:later", ctx);
+  assert.equal(drop.kind, "refuse");
+  assert.match((drop as { reason: string }).reason, /priority and dates/);
+  assert.equal(boardDrop("matrix", t, "matrix:do", "matrix:do", ctx).kind, "none");
+});
+

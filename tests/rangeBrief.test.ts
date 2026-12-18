@@ -1,7 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { rangeBrief } from "../src/rangeBrief.ts";
-import { isLiveReview } from "../src/section.ts";
 import { CalendarItem, Task } from "../src/types.ts";
 import { weekTaskReview } from "../src/views.ts";
 import { parseTimeLog } from "../src/timeTrack.ts";
@@ -61,11 +60,6 @@ test("rangeBrief: one-off events and birthdays in range, repeating blocks and ot
   });
   assert.deepEqual(b.events.map((e) => e.title), ["Dentist", "Dinner"]);
   assert.deepEqual(b.birthdays.map((e) => e.title), ["Gran (90)"]);
-});
-
-test("isLiveReview: a note that draws the review live is told apart from an old frozen one", () => {
-  assert.equal(isLiveReview('# Week\n```dataviewjs\nawait dv.view("00_Systems/Scripts/Review", { part: "data" })\n```\n'), true);
-  assert.equal(isLiveReview("# Weekly Review — 2026-W37\n\n### Tasks this week\n\n_Run the command._\n"), false);
 });
 
 test("rangeBrief: focus-timer time per task, and focus sessions kept out of the events", () => {

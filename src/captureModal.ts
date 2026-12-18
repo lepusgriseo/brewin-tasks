@@ -9,6 +9,7 @@ import { AttributeModal } from "./attributeModal";
 import { renderPlanLine } from "./timeBars";
 import { minutesText, totalMinutes } from "./timeTrack";
 import { featureOn } from "./settings";
+import { fieldShown } from "./taskWindow";
 import { TripSuggestModal } from "./tripSuggestModal";
 import { TaskStore } from "./taskStore";
 import { BrewinSettings } from "./settings";
@@ -290,6 +291,8 @@ export class CaptureModal extends Modal {
       // The end date is meaningless without a start, so it stays disabled until there is one.
       endBtn.setText(this.endDate ? `→ ${this.endDate}` : "→ Ends");
       endBtn.toggleClass("brewin-chip-disabled", !this.scheduled);
+      // A multi-day task is rare: the chip appears when it's switched on in Settings, or the task has one.
+      endBtn.toggleClass("brewin-hidden", !fieldShown(this.settings.taskWindowFields, "endDate", !!this.endDate));
       dueBtn.setText(this.due ? `🚩 ${this.due}` : "🚩 Due");
       schedBtn.toggleClass("brewin-chip-set", !!this.scheduled);
       endBtn.toggleClass("brewin-chip-set", !!this.endDate);
@@ -356,6 +359,7 @@ export class CaptureModal extends Modal {
     q("Unplanned", null);
 
     // ── Time block (optional) — turns the task into a block on the calendar ──
+    const basicsA = contentEl.childElementCount;
     const timeWrap = contentEl.createDiv();
     const renderTimes = () => timeWrap.toggleClass("brewin-hidden", !this.timed);
     new Setting(contentEl)
@@ -483,6 +487,7 @@ export class CaptureModal extends Modal {
     renderRemind();
 
     // ── Estimate ──
+    const remindEnd = contentEl.childElementCount;
     new Setting(contentEl)
       .setName("Estimate")
       .setDesc("How long you think it'll take. Today compares the day's estimates against its free time.")
@@ -512,7 +517,7 @@ export class CaptureModal extends Modal {
     let renderChips = () => {};
 
     const advAEnd = contentEl.childElementCount;
-    new Setting(contentEl).setName("Context").addText((t) => {
+    const ctxSetting = new Setting(contentEl).setName("Context").addText((t) => {
       ctxInput = t.inputEl;
       t.setPlaceholder(ctxIndex.suggestions.slice(0, 3).join(", ") || "home, work");
       if (this.contexts.length) t.setValue(this.contexts.join(", "));
@@ -540,15 +545,15 @@ export class CaptureModal extends Modal {
       });
     });
 
-    const chips = contentEl.createDiv({ cls: "brewin-ctx-chips" });
-    // Your most-used contexts first, ten of them; the rest a tap away. Nineteen chips took about a
-    // third of a phone screen before Notes. Any context already on the task always shows.
+    const chips = contentEl.createDiv({ cls: "brewin-ctx-chips", attr: { role: "group", "aria-label": "Contexts" } });
+    // Your six most-used contexts first; the rest a tap away. Nineteen chips took about a third of a
+    // phone screen before Notes. Any context already on the task always shows.
     let showAllContexts = false;
     renderChips = () => {
       chips.empty();
       const active = new Set(this.contexts.map((c) => c.toLowerCase()));
       const all = ctxIndex.suggestions;
-      const shown = showAllContexts ? all : all.filter((c, i) => i < 10 || active.has(c.toLowerCase()));
+      const shown = showAllContexts ? all : all.filter((c, i) => i < 6 || active.has(c.toLowerCase()));
       for (const c of shown) {
         const on = active.has(c.toLowerCase());
         const chip = chips.createEl("button", {
@@ -750,6 +755,7 @@ export class CaptureModal extends Modal {
     );
 
     // ── Depends on ──
+    const depA = contentEl.childElementCount;
     // Blocks completion only — confirmed with the user, no effect on dates or scheduling.
     new Setting(contentEl).setName("Depends on").setDesc("Can't be marked done until these are.");
     const depsWrap = contentEl.createDiv({ cls: "brewin-ctx-chips" });
@@ -783,6 +789,7 @@ export class CaptureModal extends Modal {
     renderDeps();
 
     // ── Subtasks ──
+    const depB = contentEl.childElementCount;
     contentEl.createDiv({ cls: "brewin-subtasks-label", text: "Subtasks" });
     const existingKids = this.existing ? childrenOf(buildIndex(this.store.getTasks()), this.existing) : [];
     if (existingKids.length) {
@@ -851,6 +858,8 @@ export class CaptureModal extends Modal {
       checklist.empty();
       const items = checklistItems(this.notes);
       if (!items.length && !this.checklistAsked) {
+        // Boxes already in the notes always show; the button to start one waits for its switch in Settings.
+        if (!fieldShown(this.settings.taskWindowFields, "checklist", false)) return;
         checklist.createEl("button", { cls: "brewin-chip-mini", text: "☑ Add a checklist" }).addEventListener("click", () => {
           this.checklistAsked = true;
           renderChecklist(true);
@@ -891,6 +900,8 @@ export class CaptureModal extends Modal {
       this.notesDirty = true;
       renderChecklist();
     });
+    // Set once More options exists: a note body that arrives late opens it.
+    let revealMore: (() => void) | null = null;
     if (this.existing) {
       void this.store.getBody(this.existing).then((body) => {
         // Don't clobber anything typed while the read was in flight.
@@ -899,18 +910,42 @@ export class CaptureModal extends Modal {
         this.originalBody = body;
         notes.value = body;
         renderChecklist();
+        if (body.trim()) revealMore?.();
       });
     }
 
     // ── More options ──
-    // The form ran to ~2,000px on a phone with Save at the very bottom, while estimate, reminder,
-    // parent and dependencies were each used on a handful of tasks. They fold away here, and open
-    // by themselves whenever the task actually uses one.
+    // The window opens on a title, the dates and six contexts. The form ran to ~2,000px on a phone with
+    // Save at the very bottom, so the rest folds away here, and opens by itself whenever the task
+    // actually uses one. Fields nobody has used wait for their switch in Settings, unless the task has one.
+    const kids = Array.from(contentEl.children);
+    const slice = (a: number, b: number) => kids.slice(a, b);
+    const on = this.settings.taskWindowFields;
+    const hasChecklistBoxes = checklistItems(this.notes).length > 0;
+    const hidden = [
+      ...(fieldShown(on, "reminder", this.remindMode !== "default") ? [] : slice(advA, remindEnd)),
+      ...(fieldShown(on, "depends", this.dependsOn.length > 0) ? [] : slice(depA, depB)),
+    ];
+    hidden.forEach((el) => el.remove());
     const advanced = [
-      ...Array.from(contentEl.children).slice(advA, advAEnd),
-      ...Array.from(contentEl.children).slice(advB, advBEnd),
+      ...slice(basicsA, advA), // a time, priority, status, attributes
+      ctxSetting.settingEl, // the typed context list; the chips stay in view
+      ...slice(advA, remindEnd).filter((el) => !hidden.includes(el)), // reminder
+      ...slice(remindEnd, advAEnd), // estimate
+      ...slice(advB, depA), // repeat, project, parent
+      ...slice(depA, depB).filter((el) => !hidden.includes(el)), // depends on
+      ...slice(depB, advBEnd), // subtasks
+      checklist,
+      notes,
     ];
     const uses =
+      this.timed ||
+      this.priority !== "normal" ||
+      this.status !== "todo" ||
+      this.attrShown.size > 0 ||
+      this.endDate != null ||
+      this.notes.trim() !== "" ||
+      hasChecklistBoxes ||
       this.remindMode !== "default" ||
       this.estimate != null ||
       !!this.recurrence ||
@@ -926,7 +961,7 @@ export class CaptureModal extends Modal {
     const open = uses || CaptureModal.moreOpen;
     const paint = (on: boolean) => {
       more.toggleClass("brewin-collapsed", !on);
-      moreToggle.setText(on ? "Fewer options ▴" : "More options ▾ — repeat, reminder, estimate, project, parent, subtasks");
+      moreToggle.setText(on ? "Fewer options ▴" : "More options ▾ — time, priority, repeat, project, notes");
     };
     paint(open);
     moreToggle.addEventListener("click", () => {
@@ -934,6 +969,7 @@ export class CaptureModal extends Modal {
       CaptureModal.moreOpen = on;
       paint(on);
     });
+    revealMore = () => paint(true);
 
     // A delivery: its stage, carrier and number. The menu closes this window first, so Save can't undo a stage.
     const dl = this.existing?.delivery;

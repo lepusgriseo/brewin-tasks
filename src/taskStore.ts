@@ -99,7 +99,7 @@ export class TaskStore {
   /**
    * Forget what was read, so the next read builds the list afresh. The plugin calls this on every
    * metadata, create, delete and rename event that could change a task. Building it means reading all
-   * 9,000-odd notes, and the views asked for it several times per redraw (the Review page once a row).
+   * 9,000-odd notes, and the views asked for it several times per redraw (the week list once a row).
    */
   invalidate(): void {
     this.index = null;
@@ -751,6 +751,16 @@ export class TaskStore {
     await this.persist({ ...task, top: day });
   }
 
+  /**
+   * Mark a task as for `day`'s evening (or take the mark off, with null). Marking also plans it for that
+   * day, unless it repeats on its own schedule: an evening task is a task for today.
+   */
+  async setEvening(task: Task, day: string | null): Promise<void> {
+    if (!day || task.recurrence || task.scheduled === day) return void (await this.persist({ ...task, evening: day }));
+    const endDate = task.endDate && task.scheduled ? shiftISO(task.endDate, dayDelta(task.scheduled, day)) : task.endDate;
+    await this.persist({ ...task, evening: day, scheduled: day, endDate });
+  }
+
   async setDue(task: Task, iso: string | null): Promise<void> {
     await this.persist({ ...task, due: iso });
   }
@@ -909,10 +919,10 @@ export class TaskStore {
    * visible as already-passed; that distinction (a missed *scheduled* day vs. a missed *due*
    * date) is the whole point of separating overdue from slipped in the Attention view.
    */
-  async bulkReschedule(tasks: Task[], iso: string): Promise<number> {
+  async bulkReschedule(tasks: Task[], iso: string | null): Promise<number> {
     let n = 0;
     for (const task of tasks) {
-      await this.persist({ ...task, scheduled: iso });
+      await this.setScheduled(task, iso);
       n++;
     }
     return n;

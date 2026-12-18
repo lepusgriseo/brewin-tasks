@@ -75,16 +75,3 @@ export function compactChanges(changes: Change[]): Change[] {
   return out.filter((c) => c.kind !== "fm" || Object.keys(c.keys).length > 0);
 }
 
-/** How a change is described when it couldn't be taken back. */
-export function changeName(c: Change): string {
-  const name = (p: string) => p.split("/").pop()!.replace(/\.md$/, "");
-  switch (c.kind) {
-    case "fm":
-    case "text":
-    case "create":
-    case "trash":
-      return name(c.path);
-    case "rename":
-      return name(c.to);
-  }
-}

@@ -1,3 +1,4 @@
+import { TASK_WINDOW_FIELDS, TaskWindowField } from "./taskWindow";
 import { App, Notice, PluginSettingTab, TextComponent, TFolder, SettingDefinitionItem, SettingDefinition, SettingDefinitionPage } from "obsidian";
 import { Defs, grouped, heading, note, settingRow, Heading, group } from "./settingDefs";
 import type { CalView } from "./calendar";
@@ -35,7 +36,7 @@ export interface IcsCalendar {
   id: string;
   name: string;
   color: string;
-  /** Its timed events take up time: Today's free time, auto-schedule, Plan my day. */
+  /** Its timed events take up time: Today's free time, Plan my day. */
   busy: boolean;
   show: boolean;
 }
@@ -90,17 +91,15 @@ export interface BrewinSettings {
   showProjectTasksOnCalendar: boolean;
   /** Event categories currently hidden on the calendar (toggled from the legend). */
   hiddenCategories: string[];
-  /** Show the time-by-category panel in the calendar view. */
+  /** Show the time-tracked line, with its way into the Time report, in the calendar view. */
   showTimePanel: boolean;
-  /** Whether that panel is expanded (persisted so it stays how you left it). */
-  timePanelOpen: boolean;
   /** 0 = Sunday, 1 = Monday. */
   firstDayOfWeek: number;
   /** Which view the calendar pane opens on (month/week/day always reset to this — nothing persists it). */
   defaultCalendarView: CalView;
   /** Default block length (minutes) when a task is dropped onto a time slot. */
   defaultTaskMinutes: number;
-  /** "Auto-schedule today" only ever searches within this window — never into the past. */
+  /** "Fill free time" (in Plan my day) only ever searches within this window — never into the past. */
   autoScheduleStart: string; // "HH:MM"
   autoScheduleEnd: string; // "HH:MM"
   /** Week/Day grid resolution: one row per 60, 30 or 15 minutes. */
@@ -113,10 +112,6 @@ export interface BrewinSettings {
   allDayOpen: boolean;
   /** Block length on the hour grid for one time-slot of a multi-slot task. */
   slotBlockMinutes: number;
-  /** Week view layout: a single list, or a column per day. */
-  weekLayout: "list" | "board";
-  /** Projects view layout: a single list, or a column per project. */
-  projectsLayout: "list" | "board";
   /** Press-and-hold duration (ms) before an item becomes draggable. */
   dragHoldMs: number;
 
@@ -134,8 +129,6 @@ export interface BrewinSettings {
   reminderSystemNotification: boolean;
   /** "HH:MM" morning summary of what's due; blank turns it off. */
   reminderDigestTime: string;
-  /** Internal: ids already fired, pruned to today. */
-  remindersFired: string[];
 
   // ── Cross-plugin backlog ───────────────────────────────────────────────────
   /** Where the shared backlog notes (this plugin's own + the sibling Brewin plugins') live. */
@@ -205,6 +198,11 @@ export interface BrewinSettings {
   projectAttributes: TaskAttribute[];
   /** Most projects active at once; making one more active asks which to park. 0: no cap. */
   projectCap: number;
+  /**
+   * Fields the task window offers only when switched on here. A task that already uses one always
+   * shows it, so nothing is hidden from a task that has it.
+   */
+  taskWindowFields: Record<TaskWindowField, boolean>;
   /** A project opened from the dashboard opens in a tab of its own (one per project), which can be pinned. */
   projectsInOwnTab: boolean;
 
@@ -300,7 +298,6 @@ export const DEFAULT_SETTINGS: BrewinSettings = {
   showProjectTasksOnCalendar: true,
   hiddenCategories: [],
   showTimePanel: true,
-  timePanelOpen: true,
   firstDayOfWeek: 1,
   defaultCalendarView: "month",
   defaultTaskMinutes: 60,
@@ -311,8 +308,6 @@ export const DEFAULT_SETTINGS: BrewinSettings = {
   showUnallocated: true,
   allDayOpen: true,
   slotBlockMinutes: 15,
-  weekLayout: "list",
-  projectsLayout: "list",
   dragHoldMs: 450,
   trainingOnCalendar: true,
   trainingTimes: "06:15, 20:00",
@@ -337,6 +332,7 @@ export const DEFAULT_SETTINGS: BrewinSettings = {
   attributes: [],
   projectAttributes: [],
   projectCap: 3,
+  taskWindowFields: { reminder: false, depends: false, checklist: false, endDate: false },
   projectsInOwnTab: true,
   features: { projects: true, goals: true, birthdays: true, focus: true, planDay: true, noteTasks: true, deliveries: true },
   layouts: {},
@@ -364,7 +360,6 @@ export const DEFAULT_SETTINGS: BrewinSettings = {
   reminderVibrate: true,
   reminderSystemNotification: true,
   reminderDigestTime: "08:00",
-  remindersFired: [],
   accountabilityFolder: "00_Systems/Accountability",
   digestIncludeCrossPlugin: true,
   showRoutines: true,
@@ -377,17 +372,11 @@ function numeric(t: TextComponent, mode: "numeric" | "decimal" = "numeric"): Tex
   return t;
 }
 
-/** The category label used for the leftover slice in the time breakdown. */
-export const UNALLOCATED = "Unallocated";
-
 /** Pixel height of one hour at each grid resolution — finer slots get a taller hour. */
 export const HOUR_PX_BY_SLOT: Record<number, number> = { 60: 44, 30: 72, 15: 120 };
 
 /** The category name used to colour project tasks surfaced on the calendar. */
 export const PROJECTS_CATEGORY = "Projects";
-
-/** The category applied to archived events (kept visible, greyed). */
-export const ARCHIVED_CATEGORY = "Archived";
 
 /** Look up an event category's colour, defaulting to a neutral grey. */
 export function categoryColor(settings: BrewinSettings, name: string): string {
@@ -446,12 +435,13 @@ export class BrewinSettingTab extends PluginSettingTab {
       "Events archive folder": "folders", "Trips folder": "folders", "Templates folder": "folders",
       "Projects folder": "projects", "Goals folder": "goals",
       "Contexts to offer": "tasks", "Show what's done today": "tasks",
+      "Reminder in the task window": "tasks", "Depends on in the task window": "tasks", "Checklist in the task window": "tasks", "End date in the task window": "tasks",
       "Project steps on the dashboard": "projects", "Project steps on the calendar": "projects",
       "Open the dashboard in the right sidebar": "dashboard",
       "Vibrate with a reminder": "reminders", "Also as a system notification": "reminders", "Test a reminder": "reminders",
       "Hold before dragging (ms)": "calendar", "Trackable hours per day": "calendar", "Task block length (minutes)": "calendar",
       "Calendar opens on": "calendar", "Weeks start on": "calendar",
-      "Auto-schedule window start": "planDay", "Auto-schedule window end": "planDay",
+      "Fill free time window start": "planDay", "Fill free time window end": "planDay",
     };
     /** Headings kept as sections inside a page that gathers more than one. */
     const SUBHEADINGS = new Set(["Statuses", "Attributes", "Event categories"]);
@@ -591,6 +581,16 @@ export class BrewinSettingTab extends PluginSettingTab {
         })
       )));
 
+    // A note would be filed on the Calendar page (no heading above these rows), so the explanation rides on each row.
+    for (const f of TASK_WINDOW_FIELDS) {
+      defs.push(settingRow(f.name, `${f.desc} Left out of the task window unless switched on here, or the task already uses it.`, (sr) => sr.addToggle((t) =>
+          t.setValue(this.plugin.settings.taskWindowFields[f.key]).onChange(async (v) => {
+            this.plugin.settings.taskWindowFields[f.key] = v;
+            await this.plugin.saveSettings();
+          })
+        )));
+    }
+
     defs.push(settingRow("Project steps on the dashboard", "Open checkboxes in your project notes, shown with your tasks on Today and in the dashboard.", (sr) => sr.addToggle((t) =>
         t.setValue(this.plugin.settings.showProjectTasks).onChange(async (v) => {
           this.plugin.settings.showProjectTasks = v;
@@ -641,7 +641,7 @@ export class BrewinSettingTab extends PluginSettingTab {
         })
       )));
 
-    defs.push(settingRow("Time-by-category panel", "A breakdown of tracked hours for the calendar range you're viewing.", (sr) => sr.addToggle((t) =>
+    defs.push(settingRow("Time-tracked line", "Under the calendar legend: the hours tracked in the range you're viewing, and a way into the Time report.", (sr) => sr.addToggle((t) =>
         t.setValue(this.plugin.settings.showTimePanel).onChange(async (v) => {
           this.plugin.settings.showTimePanel = v;
           await this.plugin.saveSettings();
@@ -748,7 +748,7 @@ export class BrewinSettingTab extends PluginSettingTab {
 
     defs.push(heading("Planning the day"));
     defs.push(note("Plan my day and Shut down are commands, buttons in Today, and buttons on the morning summary and the shut-down notice (Reminders)."));
-    defs.push(settingRow("“To plan” panel on the calendar", "Beside the Day, 3-day and Week views: today's top three, what has no time yet, what's overdue and the inbox — drag any of them onto the clock.", (sr) => sr.addToggle((t) =>
+    defs.push(settingRow("“To plan” panel on the calendar", "Beside the Day, 3-day and Week views: today's top three, what has no time yet, what's late and the inbox — drag any of them onto the clock.", (sr) => sr.addToggle((t) =>
         t.setValue(this.plugin.settings.showPlanPanel).onChange(async (v) => {
           this.plugin.settings.showPlanPanel = v;
           await this.plugin.saveSettings();
@@ -760,7 +760,7 @@ export class BrewinSettingTab extends PluginSettingTab {
     this.otherCalendars(defs);
 
     defs.push(heading("Tasks in your notes"));
-    defs.push(note("Checkbox lines in other notes show beside your task notes — in Today, Week, Needs attention, All, the review and the calendar — " +
+    defs.push(note("Checkbox lines in other notes show beside your task notes — in Today, Week, Needs attention, All and the calendar — " +
         "and are ticked, dated and changed in place on their lines. Task notes, projects and templates are never read this way."));
     const noteToggle = (name: string, desc: string, key: "noteTasksDayNotes" | "noteTasksDated") =>
       defs.push(settingRow(name, desc, (sr) => sr.addToggle((t) =>
@@ -941,8 +941,8 @@ export class BrewinSettingTab extends PluginSettingTab {
             await this.plugin.saveSettings();
           })
         )));
-    timeOfDay("Auto-schedule window start", "\"Auto-schedule today\" never places anything before this time.", "autoScheduleStart", "09:00");
-    timeOfDay("Auto-schedule window end", "...or after this time.", "autoScheduleEnd", "18:00");
+    timeOfDay("Fill free time window start", "\"Fill free time\" in Plan my day never places anything before this time. Also where a day starts on the Week board, which shows how much of it is booked.", "autoScheduleStart", "09:00");
+    timeOfDay("Fill free time window end", "...or after this time. Also where a day ends on the Week board: a day booked past it is shown as over.", "autoScheduleEnd", "18:00");
 
     defs.push(settingRow("Calendar opens on", "The view a newly opened calendar shows. It doesn't remember the one you last left it on.", (sr) => sr.addDropdown((d) =>
         d
@@ -1501,7 +1501,7 @@ export class BrewinSettingTab extends PluginSettingTab {
             this.update();
           }));
         })));
-      defs.push(settingRow("Counts as busy", "Its timed events take up time in Today's free time, auto-schedule and Plan my day.", (sr) => sr.setClass("brewin-ics-detail")
+      defs.push(settingRow("Counts as busy", "Its timed events take up time in Today's free time and Plan my day.", (sr) => sr.setClass("brewin-ics-detail")
 .addToggle((t) => t.setValue(cal.busy).onChange(async (v) => {
           cal.busy = v;
           await save();

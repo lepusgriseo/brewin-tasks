@@ -158,12 +158,6 @@ export class ProjectStore {
     return this.write(p, statusPatch(p, status, todayISO(), waitingOn), (text) => withLogEntry(text, todayISO(), line));
   }
 
-  /** Its own review done: `reviewed:` today, and a line in the log. */
-  markReviewed(p: ProjectInfo): Promise<ProjectInfo | null> {
-    const today = todayISO();
-    return this.write(p, { reviewed: today }, (text) => withLogEntry(text, today, "Reviewed"));
-  }
-
   setDue(p: ProjectInfo, iso: string | null): Promise<ProjectInfo | null> {
     return this.write(p, { due: iso }, (text) => withLogEntry(text, todayISO(), iso ? `Deadline: ${iso}` : "Deadline cleared"));
   }

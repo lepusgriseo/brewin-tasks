@@ -5,7 +5,8 @@ import {
   groupByProject,
   inboxTasks,
   monthPanelSections,
-  tasksByPriority,
+  movedNote,
+  todayHeadline,
   todayAgenda,
   unscheduledTasks,
   weekAgenda,
@@ -203,6 +204,37 @@ test("Attention separates a broken promise from a plan that slipped", () => {
   assert.deepEqual(g.onhold.map((t) => t.title), ["Parked"]);
 });
 
+test("a span still running today is not late", () => {
+  const g = attentionTasks(
+    [
+      task({ title: "Running", scheduled: "2026-07-25", endDate: "2026-07-29" }),
+      task({ title: "Ended", scheduled: "2026-07-20", endDate: "2026-07-22" }),
+    ],
+    TODAY
+  );
+  assert.deepEqual(g.slipped.map((t) => t.title), ["Ended"]);
+});
+
+test("Today's headline only says all clear when nothing is late either", () => {
+  assert.equal(todayHeadline({ left: 0, late: 0, done: 2 }), "all clear · 2 done");
+  assert.equal(todayHeadline({ left: 0, late: 7, done: 0 }), "7 late · 0 done");
+  assert.equal(todayHeadline({ left: 3, late: 0, done: 1 }), "3 left · 1 done");
+  assert.equal(todayHeadline({ left: 3, late: 7, done: 2 }), "3 left · 7 late · 2 done");
+});
+
+test("moving late tasks says when a deadline keeps them late or is passed", () => {
+  const passed = { due: "2026-07-20" };
+  const soon = { due: "2026-07-28" };
+  const free = { due: null };
+  assert.equal(movedNote([free], "2026-08-03", TODAY), "");
+  assert.equal(movedNote([passed], TODAY, TODAY), " — past its due date, so still late");
+  assert.equal(movedNote([passed, passed, free], TODAY, TODAY), " — 2 past their due date, so still late");
+  assert.equal(movedNote([soon], "2026-08-03", TODAY), " — after its deadline");
+  assert.equal(movedNote([soon, free], "2026-08-03", TODAY), " — 1 now after its deadline");
+  assert.equal(movedNote([soon], "2026-07-28", TODAY), "");
+  assert.equal(movedNote([soon], null, TODAY), "");
+});
+
 test("Projects groups by note, biggest backlog first", () => {
   const groups = groupByProject([
     { projectPath: "a.md", projectName: "Alpha", line: 3, text: "one", scheduled: null, due: null },
@@ -313,116 +345,16 @@ test("a repeat that has ended stops producing occurrences", () => {
   assert.equal(nextAfter(rule, start, new Date(Date.UTC(2026, 8, 30))), null);
 });
 
-// ── Weekly review ────────────────────────────────────────────────────────────
+// ── Recurring tasks across a range ───────────────────────────────────────────
 
-import { expandRecurringTasks, reviewAnchor, reviewRowCount, reviewWeek } from "../src/views.ts";
-import { eventsToItems, tasksToItems } from "../src/calendarItem.ts";
-import { EventItem } from "../src/types.ts";
+import { expandRecurringTasks } from "../src/views.ts";
 
 const MON = "2026-08-03";
 const SUN = "2026-08-09";
 
-function ev(p: Partial<EventItem>): EventItem {
-  return {
-    path: "e.md", title: "E", date: MON, endDate: null, allDay: false, startTime: "09:00",
-    endTime: "10:00", category: "General", originalCategory: "General", archived: false,
-    completed: false, recurrence: null, exdates: [], remind: null, remindStart: null, ...p,
-  };
-}
-
-test("the review week emits all seven days, empty ones included", () => {
-  const days = reviewWeek([], MON, SUN);
-  assert.equal(days.length, 7);
-  assert.deepEqual(days.map((d) => d.date)[0], MON);
-  assert.deepEqual(days.map((d) => d.date)[6], SUN);
-  assert.equal(reviewRowCount(days), 0);
-});
-
-test("a day reads all-day event → timed by clock → untimed task", () => {
-  const items = [
-    ...eventsToItems(
-      [
-        ev({ path: "office.md", title: "Office Day", allDay: true, startTime: null, endTime: null }),
-        ev({ path: "work.md", title: "Work", startTime: "09:00", endTime: "17:00" }),
-        ev({ path: "gym.md", title: "C1.1 Push", startTime: "07:00", endTime: "08:00" }),
-      ],
-      MON,
-      SUN
-    ),
-    ...tasksToItems([task({ title: "Call plumber", scheduled: MON })], MON, SUN),
-  ];
-  const monday = reviewWeek(items, MON, SUN)[0];
-  assert.deepEqual(monday.allDay.map((r) => r.title), ["Office Day"]);
-  assert.deepEqual(monday.timed.map((r) => r.title), ["C1.1 Push", "Work"]); // 07:00 then 09:00
-  assert.deepEqual(monday.untimed.map((r) => r.title), ["Call plumber"]);
-});
-
-test("an untimed TASK is not mistaken for the day's all-day context", () => {
-  const items = tasksToItems([task({ title: "Order cat food", scheduled: MON })], MON, SUN);
-  const monday = reviewWeek(items, MON, SUN)[0];
-  assert.equal(monday.allDay.length, 0); // it's work to fit in, not a frame for the day
-  assert.deepEqual(monday.untimed.map((r) => r.title), ["Order cat food"]);
-});
-
-test("a recurring event appears on each of its days in the week", () => {
-  const weekly = ev({ path: "c16.md", title: "C1.6 Leg", date: "2026-08-02", recurrence: "FREQ=DAILY" });
-  const days = reviewWeek(eventsToItems([weekly], MON, SUN), MON, SUN);
-  assert.equal(days.filter((d) => d.timed.some((r) => r.title === "C1.6 Leg")).length, 7);
-});
-
-test("a multi-slot task contributes one row per time, each separately tickable", () => {
-  const litter = task({
-    title: "Cat litter tray",
-    scheduled: MON,
-    times: [
-      { time: "08:00", label: "Morning" },
-      { time: "13:00", label: "Afternoon" },
-      { time: "20:00", label: "Evening" },
-    ],
-  });
-  const monday = reviewWeek(tasksToItems([litter], MON, SUN, 15), MON, SUN)[0];
-  assert.deepEqual(monday.timed.map((r) => r.time), ["08:00", "13:00", "20:00"]);
-  assert.equal(new Set(monday.timed.map((r) => r.key)).size, 3); // three distinct ticks
-});
-
-test("a multi-day task appears on every day it covers", () => {
-  const decorate = task({ title: "Decorate", scheduled: MON, endDate: "2026-08-05" });
-  const days = reviewWeek(tasksToItems([decorate], MON, SUN), MON, SUN);
-  assert.equal(days.filter((d) => d.untimed.length > 0).length, 3);
-});
-
-test("row keys are unique within a week and stable between renders", () => {
-  const items = [
-    ...eventsToItems([ev({ path: "a.md", title: "A", recurrence: "FREQ=DAILY" })], MON, SUN),
-    ...tasksToItems([task({ title: "T", scheduled: MON })], MON, SUN),
-  ];
-  const keys = (d = reviewWeek(items, MON, SUN)) => d.flatMap((x) => [...x.allDay, ...x.timed, ...x.untimed].map((r) => r.key));
-  const first = keys();
-  assert.equal(new Set(first).size, first.length, "keys must be unique — a tick must not hit two rows");
-  assert.deepEqual(keys(), first, "keys must not change between renders, or ticks would jump");
-});
-
-// ── which week it opens on ───────────────────────────────────────────────────
-
-test("on the last day of the week it opens on NEXT week — that's the review moment", () => {
-  // Sunday 2 Aug 2026, Monday-start weeks.
-  assert.equal(reviewAnchor("2026-08-02", 1), "2026-08-03");
-});
-
-test("mid-week it opens on the current week", () => {
-  assert.equal(reviewAnchor("2026-08-05", 1), "2026-08-05"); // Wednesday
-  assert.equal(reviewAnchor("2026-08-03", 1), "2026-08-03"); // Monday
-});
-
-test("it respects a Sunday-start week", () => {
-  // With weekStart=0 the last day is Saturday, so Saturday rolls forward, Sunday doesn't.
-  assert.equal(reviewAnchor("2026-08-08", 0), "2026-08-09"); // Saturday → next week
-  assert.equal(reviewAnchor("2026-08-02", 0), "2026-08-02"); // Sunday is now day 0
-});
-
-test("recurring tasks are expanded across the review week, not stuck on one date", () => {
+test("recurring tasks are expanded across the week, not stuck on one date", () => {
   // The bug this fixes: the litter tray, scheduled 31 Jul and repeating daily, was absent
-  // from the week of 3 Aug entirely — so a review of next week silently omitted it.
+  // from the week of 3 Aug entirely — so next week's page silently omitted it.
   const litter = task({
     title: "Cat litter tray",
     scheduled: "2026-07-31",
@@ -434,8 +366,7 @@ test("recurring tasks are expanded across the review week, not stuck on one date
   });
   const rows = expandRecurringTasks([litter], MON, SUN, 15);
   assert.equal(rows.length, 14); // 7 days × 2 slots
-  const days = reviewWeek(rows, MON, SUN);
-  assert.ok(days.every((d) => d.timed.length === 2));
+  for (let d = 3; d <= 9; d++) assert.equal(rows.filter((r) => r.date === `2026-08-0${d}`).length, 2);
 });
 
 test("a weekly recurring task lands on its own weekday only", () => {
@@ -465,106 +396,6 @@ test("a future occurrence of a recurring task reads as open, not done", () => {
   const rows = expandRecurringTasks([t], MON, SUN, 15);
   assert.equal(rows.find((r) => r.date === MON)!.done, true);
   assert.equal(rows.find((r) => r.date === "2026-08-05")!.done, false);
-});
-
-test("the review hides anything already done — it lists what's still to happen", () => {
-  const items = [
-    ...tasksToItems([task({ title: "Finished", scheduled: MON, status: "done" })], MON, SUN),
-    ...tasksToItems([task({ title: "Still to do", scheduled: MON })], MON, SUN),
-  ];
-  const monday = reviewWeek(items, MON, SUN)[0];
-  assert.deepEqual(monday.untimed.map((r) => r.title), ["Still to do"]);
-});
-
-test("a completed EVENT is hidden too, not just tasks", () => {
-  const done = ev({ path: "d.md", title: "Already happened", completed: true });
-  const monday = reviewWeek(eventsToItems([done], MON, SUN), MON, SUN)[0];
-  assert.equal(monday.timed.length, 0);
-});
-
-test("a ticked slot of a multi-slot task drops out, the rest stay", () => {
-  const litter = task({
-    title: "Cat litter tray",
-    scheduled: MON,
-    times: [
-      { time: "08:00", label: "Morning" },
-      { time: "13:00", label: "Afternoon" },
-      { time: "20:00", label: "Evening" },
-    ],
-    completeSlots: { [MON]: ["08:00"] }, // morning already done
-  });
-  const monday = reviewWeek(tasksToItems([litter], MON, SUN, 15), MON, SUN)[0];
-  assert.deepEqual(monday.timed.map((r) => r.time), ["13:00", "20:00"]);
-});
-
-test("done rows can be brought back explicitly, for a backward-looking review", () => {
-  const items = tasksToItems([task({ title: "Finished", scheduled: MON, status: "done" })], MON, SUN);
-  assert.equal(reviewWeek(items, MON, SUN, { includeDone: true })[0].untimed.length, 1);
-});
-
-test("row counts reflect what's actually shown", () => {
-  const items = [
-    ...tasksToItems([task({ title: "A", scheduled: MON, status: "done" })], MON, SUN),
-    ...tasksToItems([task({ title: "B", scheduled: MON })], MON, SUN),
-  ];
-  assert.equal(reviewRowCount(reviewWeek(items, MON, SUN)), 1);
-});
-
-// ── Tasks by priority (Review Day view) ──────────────────────────────────────
-
-test("tasksByPriority buckets by priority, defaulting to normal when unset", () => {
-  const grouped = tasksByPriority(
-    tasksToItems(
-      [
-        task({ title: "Urgent", scheduled: MON, priority: "high" }),
-        task({ title: "Whenever", scheduled: MON, priority: "low" }),
-        task({ title: "Plain" , scheduled: MON }),
-      ],
-      MON,
-      SUN
-    ),
-    MON
-  );
-  assert.deepEqual(grouped.high.map((i) => i.title), ["Urgent"]);
-  assert.deepEqual(grouped.normal.map((i) => i.title), ["Plain"]);
-  assert.deepEqual(grouped.low.map((i) => i.title), ["Whenever"]);
-});
-
-test("tasksByPriority is scoped to one day and excludes done tasks", () => {
-  const items = tasksToItems(
-    [
-      task({ title: "Today", scheduled: MON, priority: "high" }),
-      task({ title: "Tomorrow", scheduled: "2026-08-04", priority: "high" }),
-      task({ title: "Already done", scheduled: MON, priority: "high", status: "done" }),
-    ],
-    MON,
-    SUN
-  );
-  const grouped = tasksByPriority(items, MON);
-  assert.deepEqual(grouped.high.map((i) => i.title), ["Today"]);
-});
-
-test("tasksByPriority sorts each bucket untimed-first, then by clock, same as sortItems", () => {
-  const grouped = tasksByPriority(
-    tasksToItems(
-      [
-        task({ title: "Zebra", scheduled: MON, priority: "high", startTime: "09:00", endTime: "10:00" }),
-        task({ title: "Apple", scheduled: MON, priority: "high" }),
-        task({ title: "Earlier", scheduled: MON, priority: "high", startTime: "08:00", endTime: "08:30" }),
-      ],
-      MON,
-      SUN
-    ),
-    MON
-  );
-  assert.deepEqual(grouped.high.map((i) => i.title), ["Apple", "Earlier", "Zebra"]);
-});
-
-test("tasksByPriority includes a recurring task expanded onto the day", () => {
-  const litter = task({ title: "Litter tray", scheduled: MON, recurrence: "FREQ=DAILY", priority: "high" });
-  const items = expandRecurringTasks([litter], MON, SUN, 15);
-  const grouped = tasksByPriority(items, "2026-08-05"); // a day the task rolls onto, not its anchor
-  assert.deepEqual(grouped.high.map((i) => i.title), ["Litter tray"]);
 });
 
 // ── monthPanelSections ───────────────────────────────────────────────────────
@@ -619,9 +450,9 @@ test("monthPanelSections: done tasks sort last within a section; catch-all fallb
   assert.equal(secs.find((s) => s.kind === "month")!.fallbackDate, "2026-09-01"); // month-01, not today
 });
 
-// ── weekTaskReview / formatWeekTaskBlock ─────────────────────────────────────
+// ── weekTaskReview ───────────────────────────────────────────────────────────
 
-import { formatWeekTaskBlock, weekTaskReview } from "../src/views.ts";
+import { weekTaskReview } from "../src/views.ts";
 import { shortDate } from "../src/dates.ts";
 
 const WK_FROM = "2026-09-07"; // Mon, ISO-W37
@@ -706,47 +537,6 @@ test("weekTaskReview: a multi-slot recurring day is done only once its last slot
   const r = weekTaskReview([litter], WK_FROM, WK_TO, "2026-09-09");
   assert.deepEqual(r.doneRecurring[0].dates, ["2026-09-07"]);
   assert.deepEqual(r.missedRecurring[0].dates, ["2026-09-08"]);
-});
-
-test("formatWeekTaskBlock: grouped lists, recurring collapsed to ×N, no wikilinks", () => {
-  const r = weekTaskReview(
-    [
-      task({ title: "Call plumber", status: "done", completed: "2026-09-08" }),
-      task({
-        title: "Burpees",
-        scheduled: "2026-09-07",
-        recurrence: "FREQ=DAILY",
-        completeInstances: ["2026-09-07", "2026-09-08", "2026-09-09"],
-      }),
-      task({ title: "File taxes", due: "2026-09-09" }),
-      task({ title: "Book dentist", scheduled: "2026-09-12" }),
-    ],
-    WK_FROM,
-    WK_TO,
-    WK_TODAY
-  );
-  const md = formatWeekTaskBlock(r, {
-    weekLabel: "2026-W37",
-    startISO: WK_FROM,
-    endISO: WK_TO,
-    generatedISO: WK_TODAY,
-  });
-  assert.ok(md.startsWith(`*2026-W37 · ${shortDate(WK_FROM)} – ${shortDate(WK_TO)} · generated 2026-09-10*`));
-  assert.match(md, /\*\*Done — 4\*\*\n- Call plumber\n- Burpees ×3/);
-  assert.match(md, new RegExp(`\\*\\*Missed — 1\\*\\*\\n- File taxes — due ${shortDate("2026-09-09")}`));
-  assert.match(md, /\*\*Still open — 2\*\*/);
-  assert.match(md, /- Burpees \(recurring\)/);
-  assert.doesNotMatch(md, /\[\[/);
-});
-
-test("formatWeekTaskBlock: an empty week is a single italic line", () => {
-  const md = formatWeekTaskBlock(weekTaskReview([], WK_FROM, WK_TO, WK_TODAY), {
-    weekLabel: "2026-W37",
-    startISO: WK_FROM,
-    endISO: WK_TO,
-    generatedISO: WK_TODAY,
-  });
-  assert.match(md, /_Nothing tracked for this week\._/);
 });
 
 test("showStartHere: only on a Planner with nothing in it, until hidden", () => {

@@ -16,8 +16,8 @@ import { CaptureModal } from "./captureModal";
 import { RecurrenceScopeModal } from "./recurrenceScopeModal";
 import { ConfirmModal } from "./confirmModal";
 import { categoryColor, HOUR_PX_BY_SLOT } from "./settings";
-import { renderTimeBars } from "./timeBars";
-import { formatDuration, grandTotalMinutes, timeBudget, totalsByCategory } from "./timeTracking";
+import { timeTotals } from "./timeReport";
+import { formatDuration, grandTotalMinutes } from "./timeTracking";
 import { monthPanelSections, MonthPanelSection } from "./views";
 import { fieldsOf, type NewTaskFields } from "./taskStore";
 import { currentOccurrenceISO } from "./recurrence";
@@ -72,7 +72,12 @@ type TaskPanelSection = Omit<MonthPanelSection, "kind"> & {
   onAdd?: (title: string) => Promise<void>;
 };
 
-export class CalendarView extends ItemView {
+/**
+ * The calendar itself, drawn into any element: the Calendar tab (CalendarView, below) and the
+ * dashboard's 📆 Calendar view both host one, as the Time report is hosted in two places. It holds
+ * what you were looking at (view, day, folded sections); the host only supplies somewhere to draw.
+ */
+export class CalendarPane {
   private view: CalView;
   private anchor: string = todayISO();
   /** The project a project tab asked to plan: its section in "To plan" is shown even when it isn't active. */
@@ -108,15 +113,57 @@ export class CalendarView extends ItemView {
   private shownKey: string | null = null;
   private keepGridScroll: number | null = null;
 
-  constructor(leaf: WorkspaceLeaf, private plugin: BrewinTasksPlugin) {
-    super(leaf);
+  /** The element it draws into, and the pane the host belongs to (a project's focus window opens over that). */
+  private host: HTMLElement;
+  private readonly getLeaf: () => WorkspaceLeaf;
+  private timer: number | null;
+  /** Scroll places taken just before a host was emptied and replaced (the dashboard redraws whole). */
+  private carried: { grid: number | null; page: number } | null = null;
+
+  constructor(private plugin: BrewinTasksPlugin, host: HTMLElement, getLeaf: () => WorkspaceLeaf) {
+    this.host = host;
+    this.getLeaf = getLeaf;
     // Nothing persists which view was open, so every fresh pane opens on the configured default —
     // except that a phone's "week" is three days: seven columns cannot be read at that width.
     const preferred = this.plugin.settings.defaultCalendarView;
     this.view = Platform.isPhone && preferred === "week" ? "3day" : preferred;
     // Move the line rather than re-rendering — a full redraw every minute would fight
     // with scrolling and drag operations.
-    this.registerInterval(window.setInterval(() => this.positionNowLines(), 60_000));
+    this.timer = window.setInterval(() => this.positionNowLines(), 60_000);
+  }
+
+  private get contentEl(): HTMLElement {
+    return this.host;
+  }
+  private get app() {
+    return this.plugin.app;
+  }
+  private get leaf(): WorkspaceLeaf {
+    return this.getLeaf();
+  }
+
+  /** Draw into another element from now on — the dashboard builds a new one each time it redraws. */
+  mount(host: HTMLElement): void {
+    if (host === this.host) return;
+    this.host = host;
+  }
+
+  /**
+   * Remember where the hour grid and the page were scrolled, for the next render into a new host.
+   * Called just before the old host is emptied: a detached element forgets its scroll.
+   */
+  carryScroll(): void {
+    const root = this.host;
+    if (!root.isConnected) return;
+    this.carried = { grid: root.querySelector<HTMLElement>(".brewin-tg-body")?.scrollTop ?? null, page: root.scrollTop };
+  }
+
+  /** Stop the timer and the month grid's observer. */
+  dispose(): void {
+    if (this.timer !== null) window.clearInterval(this.timer);
+    this.timer = null;
+    this.monthResize?.disconnect();
+    this.monthResize = null;
   }
 
   /** Place each now-line at the current time. */
@@ -129,16 +176,6 @@ export class CalendarView extends ItemView {
     }
   }
 
-  getViewType(): string {
-    return CALENDAR_VIEW_TYPE;
-  }
-  getDisplayText(): string {
-    return "Calendar";
-  }
-  getIcon(): string {
-    return "calendar";
-  }
-
   /** Grid resolution in minutes (60 / 30 / 15). */
   private get slotMinutes(): number {
     return this.plugin.settings.timeSlotMinutes ?? 60;
@@ -146,13 +183,6 @@ export class CalendarView extends ItemView {
   /** Height of one hour at the current resolution — everything positional derives from this. */
   private get hourPx(): number {
     return HOUR_PX_BY_SLOT[this.slotMinutes] ?? 44;
-  }
-
-  async onOpen(): Promise<void> {
-    // Its own keys (keys.ts) while it is the active pane — see the dashboard's for why exact modifiers.
-    this.scope = new Scope(this.app.scope);
-    for (const [mods, key] of CAL_BINDINGS) this.scope.register(mods, key, (e) => (this.onKey(e) ? false : undefined));
-    await this.render();
   }
 
   /** A key pressed while the calendar is the active pane. True when it was one of its own. */
@@ -183,11 +213,6 @@ export class CalendarView extends ItemView {
         new KeysModal(this.app, "calendar").open();
         return true;
     }
-  }
-
-  async onClose(): Promise<void> {
-    this.monthResize?.disconnect();
-    this.monthResize = null;
   }
 
   async render(): Promise<void> {
@@ -221,8 +246,10 @@ export class CalendarView extends ItemView {
     const root = this.contentEl;
     const key = `${this.view}|${this.anchor}|${this.slotMinutes}`;
     const same = key === this.shownKey;
-    this.keepGridScroll = same ? root.querySelector<HTMLElement>(".brewin-tg-body")?.scrollTop ?? null : null;
-    const pageScroll = same ? root.scrollTop : 0;
+    const carried = this.carried;
+    this.carried = null;
+    this.keepGridScroll = same ? carried?.grid ?? root.querySelector<HTMLElement>(".brewin-tg-body")?.scrollTop ?? null : null;
+    const pageScroll = same ? carried?.page ?? root.scrollTop : 0;
     this.shownKey = key;
     // Every button here redraws the calendar; put the keyboard back where it was.
     const focus = saveFocus(root);
@@ -235,7 +262,7 @@ export class CalendarView extends ItemView {
     root.addClass("brewin-calendar");
     this.toolbar(root);
     this.renderLegend(root);
-    this.renderTimePanel(root, events, from, to);
+    this.renderTimePanel(root, from, to);
 
     if (this.view === "month") {
       // The "this month" task panel sits beside the grid, not above it, so both need a shared row —
@@ -349,48 +376,23 @@ export class CalendarView extends ItemView {
   }
 
   /**
-   * Time-by-category for whatever range is on screen — switch to Week and it totals that
-   * week, to Month and it totals the month. Honours the category filters so what you see
-   * is what's counted.
+   * One line under the legend: what the Time report counts for the range on screen, up to today, and
+   * a way into the report. The totals come from the report's own function, so the two agree.
    */
-  private renderTimePanel(root: HTMLElement, events: EventItem[], from: string, to: string): void {
-    const s = this.plugin.settings;
-    if (!s.showTimePanel) return;
-
-    // Archived events are attributed to their real category, so filter on that.
-    const visible = events.filter((e) => !s.hiddenCategories.includes(e.originalCategory));
-    const budget = timeBudget(visible, from, to, s.trackedDayHours * 60);
-    const totals = s.showUnallocated ? budget.totals : totalsByCategory(visible, from, to);
+  private renderTimePanel(root: HTMLElement, from: string, to: string): void {
+    if (!this.plugin.settings.showTimePanel) return;
+    const today = todayISO();
+    const end = to > today ? today : to;
+    const minutes = from > end ? 0 : grandTotalMinutes(timeTotals(this.plugin, this.plugin.trackables(), from, end, to > today).totals);
 
     const wrap = root.createDiv({ cls: "brewin-time-panel" });
     const head = wrap.createDiv({ cls: "brewin-time-panel-head" });
-    head.createSpan({ cls: "brewin-expander", text: s.timePanelOpen ? "▾" : "▸", attr: { "aria-hidden": "true" } });
-    // The name is the keyboard's control: the ↗ beside it is a button of its own.
-    pressable(head.createSpan({ text: "⏱ Time by category", attr: { "data-focus": "cal:timepanel" } }), { expanded: s.timePanelOpen });
-    head.createSpan({
-      cls: "brewin-count",
-      text: formatDuration(grandTotalMinutes(totals)),
-    });
-    const openFull = head.createEl("button", { cls: "brewin-icon-btn", text: "↗" });
-    openFull.setAttr("aria-label", "Open the full time report");
-    openFull.addEventListener("click", (e) => {
-      e.stopPropagation(); // don't also collapse the panel
-      void this.plugin.activateTime();
-    });
-    head.addEventListener("click", () => runAsync(async () => {
-      s.timePanelOpen = !s.timePanelOpen;
-      await this.plugin.saveSettings();
-      void this.render();
-    }));
-
-    if (!s.timePanelOpen) return;
-    const body = wrap.createDiv({ cls: "brewin-time-panel-body" });
-    renderTimeBars(
-      body,
-      totals,
-      (c) => categoryColor(this.plugin.settings, c),
-      s.showUnallocated ? { minutes: budget.unallocated, capacity: budget.capacity } : undefined
-    );
+    pressable(head, { label: "Open the time report" });
+    head.setAttr("data-focus", "cal:timepanel");
+    head.createSpan({ text: "⏱ Time tracked" });
+    head.createSpan({ cls: "brewin-count", text: minutes ? formatDuration(minutes) : "nothing yet" });
+    head.createSpan({ cls: "brewin-time-panel-open", text: "Open the report ↗", attr: { "aria-hidden": "true" } });
+    head.addEventListener("click", () => void this.plugin.activateTime());
   }
 
   /**
@@ -485,7 +487,7 @@ export class CalendarView extends ItemView {
 
   /**
    * "To plan": beside the Day, 3-day and Week grids, the work still to place — the planned day's top
-   * three and what it holds without a time, what's overdue or carried over (when that day is today),
+   * three and what it holds without a time, what's late (when that day is today),
    * this week's bucket, and the inbox. Every row drags onto the clock, where its estimate becomes the
    * block's length; a grid item dragged onto Inbox loses its date.
    */
@@ -517,7 +519,7 @@ export class CalendarView extends ItemView {
       },
     ];
     if (day === today && plan.leftovers.length) {
-      sections.push({ ...base, key: "plan-left", kind: "none", label: "Overdue & carried over", tasks: plan.leftovers, defaultOpen: true, addPlaceholder: "" });
+      sections.push({ ...base, key: "plan-left", kind: "none", label: "Late", tasks: plan.leftovers, defaultOpen: true, addPlaceholder: "" });
     }
     // Each active project's task notes with no day yet (and the project a tab sent here, active or not):
     // drag one onto the clock to time-block it.
@@ -1899,5 +1901,50 @@ export class CalendarView extends ItemView {
   private openNote(path: string): void {
     const f = this.app.vault.getAbstractFileByPath(path);
     if (f instanceof TFile) void this.app.workspace.getLeaf(false).openFile(f);
+  }
+}
+
+/** The Calendar tab: a pane that draws the calendar into its own content area. */
+export class CalendarView extends ItemView {
+  private pane: CalendarPane;
+
+  constructor(leaf: WorkspaceLeaf, plugin: BrewinTasksPlugin) {
+    super(leaf);
+    this.pane = new CalendarPane(plugin, this.contentEl, () => this.leaf);
+  }
+
+  getViewType(): string {
+    return CALENDAR_VIEW_TYPE;
+  }
+  getDisplayText(): string {
+    return "Calendar";
+  }
+  getIcon(): string {
+    return "calendar";
+  }
+
+  async onOpen(): Promise<void> {
+    // Its own keys (keys.ts) while it is the active pane — see the dashboard's for why exact modifiers.
+    this.scope = new Scope(this.app.scope);
+    for (const [mods, key] of CAL_BINDINGS) this.scope.register(mods, key, (e) => (this.onKey(e) ? false : undefined));
+    await this.pane.render();
+  }
+
+  async onClose(): Promise<void> {
+    this.pane.dispose();
+  }
+
+  /** A key pressed while the calendar is the active pane. True when it was one of its own. */
+  onKey(e: KeyboardEvent): boolean {
+    return this.pane.onKey(e);
+  }
+  render(): Promise<void> {
+    return this.pane.render();
+  }
+  showDay(iso: string): void {
+    this.pane.showDay(iso);
+  }
+  planFor(projectPath: string): Promise<void> {
+    return this.pane.planFor(projectPath);
   }
 }

@@ -9,7 +9,7 @@
 export const URI_ACTION = "brewin-planner";
 
 /** The dashboard's views, then the other windows a link can open. */
-export const URI_VIEWS = ["today", "week", "inbox", "attention", "projects", "goals", "review", "all", "birthdays", "calendar", "time", "plan", "shutdown"] as const;
+export const URI_VIEWS = ["today", "week", "inbox", "anytime", "logbook", "attention", "projects", "goals", "all", "birthdays", "calendar", "time", "plan", "shutdown"] as const;
 export type UriView = (typeof URI_VIEWS)[number];
 
 export type UriRequest =

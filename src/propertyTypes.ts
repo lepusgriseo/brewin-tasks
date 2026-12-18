@@ -45,6 +45,7 @@ export const TASK_PROPERTY_TYPES: Record<string, PropertyType> = {
   // A project's time budget, in minutes (1.78).
   time_budget: "number",
   top: "date",
+  evening: "date",
 };
 
 /** The type an attribute of the user's own wants. Links are text: Obsidian finds the link inside it. */

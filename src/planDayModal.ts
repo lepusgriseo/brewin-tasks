@@ -256,7 +256,7 @@ export class PlanDayModal extends Modal {
       row.createDiv({ cls: "brewin-plan-title", text: t.title });
     }
     const tools = body.createDiv({ cls: "brewin-plan-tools" });
-    const auto = tools.createEl("button", { text: "⚡ Auto-schedule the rest", attr: { "data-focus": "auto" } });
+    const auto = tools.createEl("button", { text: "⚡ Fill free time", attr: { "data-focus": "auto" } });
     auto.addEventListener("click", () => runAsync(async () => {
       await this.plugin.act(async () => this.plugin.autoScheduleMessage(await this.plugin.autoScheduleToday()));
     }));

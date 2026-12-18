@@ -110,6 +110,8 @@ export interface Task {
   week: string | null;
   /** The day this task was starred as one of that day's top three (`top:`), or null. */
   top?: string | null;
+  /** The day this task was marked "this evening" (`evening:`), or null. It lapses the day after. */
+  evening?: string | null;
   /** The checklist in the task note's body (its `- [ ]` lines): how many are ticked, of how many. */
   checklist?: { done: number; total: number } | null;
 }

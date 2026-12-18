@@ -1,7 +1,7 @@
 // First-party natural-language date shortcut, used alongside the calendar picker.
 // Returns an ISO "YYYY-MM-DD" string or null. No dependency on the nldates plugin.
 
-import { addDays, dayOfWeek, formatISO, parseISO, todayUTC, WEEKDAY_CODES } from "./dates";
+import { addDays, dayOfWeek, formatISO, parseISO, todayUTC } from "./dates";
 
 const WEEKDAY_NAMES: Record<string, number> = {
   sun: 0, sunday: 0,
@@ -72,5 +72,3 @@ export function parseNaturalDate(input: string, now: Date = new Date()): string 
 
   return null;
 }
-
-export const WEEKDAY_CODE_LIST = WEEKDAY_CODES;

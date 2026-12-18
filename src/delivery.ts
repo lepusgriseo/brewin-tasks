@@ -59,7 +59,6 @@ export function deliveryOf(fm: FM | null | undefined): Delivery | null {
   if (text(fm.paid) && Number.isFinite(p) && p >= 0) d.paid = p;
   return d;
 }
-export const isDelivery = (fm: FM | null | undefined): boolean => deliveryOf(fm) !== null;
 
 /** The properties to write: empty ones are left out of a new note, and cleared on an existing one. */
 export function deliveryFm(d: Delivery): FM {

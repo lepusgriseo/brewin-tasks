@@ -304,7 +304,7 @@
 .brewin-legend-swatch { width: 11px; height: 11px; border-radius: 3px; display: inline-block; }
 .brewin-legend-sep { width: 1px; align-self: stretch; min-height: 16px; background: var(--background-modifier-border); margin: 0 3px; }
 
-/* ── Time by category (calendar panel + Time view) ──────────────────────── */
+/* ── Time tracked (calendar line + Time view) ───────────────────────────── */
 .brewin-time-panel { border-bottom: 1px solid var(--background-modifier-border); padding-bottom: 6px; }
 .brewin-time-panel-head {
   display: flex; align-items: center; gap: 8px;
@@ -316,7 +316,7 @@
 }
 .brewin-time-panel-head:hover { color: var(--text-normal); }
 .brewin-time-panel-head .brewin-count { text-transform: none; margin-left: auto; }
-.brewin-time-panel-body { padding: 2px 2px 4px; }
+.brewin-time-panel-open { font-size: var(--font-ui-smaller); text-transform: none; font-weight: 400; }
 
 /* Bar rows — text stays in ink tokens; the swatch + label carry identity, never colour alone */
 .brewin-tb-row { margin: 6px 0; }
@@ -1028,109 +1028,6 @@
 }
 .brewin-remind-preview:empty { display: none; }
 
-/* ── Weekly review ────────────────────────────────────────────────────────────
-   A transcription surface: dense, ordered, and easy to keep your place in. */
-.brewin-review-nav {
-  display: flex; align-items: center; gap: 6px; flex-wrap: wrap;
-  margin: 2px 0 4px;
-}
-.brewin-review-nav button { padding: 2px 9px; font-size: var(--font-ui-smaller); cursor: pointer; }
-.brewin-review-range {
-  font-weight: 600; font-size: var(--font-ui-medium);
-  margin: 0 4px;
-}
-.brewin-review-count {
-  margin-bottom: 10px;
-  font-size: var(--font-ui-smaller); color: var(--text-muted);
-  font-variant-numeric: tabular-nums;
-}
-.brewin-review-count.is-done { color: var(--text-success, var(--text-accent)); font-weight: 600; }
-
-.brewin-review-day {
-  display: flex; align-items: baseline; gap: 8px;
-  margin: 14px 0 2px; padding-bottom: 2px;
-  border-bottom: 1px solid var(--background-modifier-border);
-  font-weight: 600; font-size: var(--font-ui-small);
-  text-transform: uppercase; letter-spacing: 0.03em;
-}
-.brewin-review-day.is-today { color: var(--text-accent); border-bottom-color: var(--interactive-accent); }
-
-.brewin-review-row {
-  display: flex; align-items: center; gap: 8px;
-  padding: 3px 4px; border-radius: 4px;
-  font-size: var(--font-ui-smaller);
-}
-.brewin-review-row:hover { background: var(--background-modifier-hover); }
-.brewin-transfer-box { accent-color: var(--interactive-accent); flex: 0 0 auto; }
-.brewin-review-time {
-  flex: 0 0 88px;
-  color: var(--text-muted); font-variant-numeric: tabular-nums;
-}
-.brewin-review-title { flex: 1; min-width: 0; cursor: pointer; overflow-wrap: anywhere; }
-.brewin-review-meta { display: flex; gap: 4px; flex: 0 0 auto; }
-.brewin-review-kind {
-  padding: 0 6px; border-radius: 8px;
-  background: var(--background-modifier-border);
-  color: var(--text-muted); font-size: 0.9em;
-}
-.brewin-review-kind.kind-event { background: color-mix(in srgb, var(--interactive-accent) 20%, var(--background-modifier-border)); }
-
-/* Transferred is a place-keeper, NOT completion — dimmed, but visually distinct from a
-   done task, which is struck through in the task colour. */
-.brewin-review-row.is-transferred { opacity: 0.6; }
-.brewin-review-row.is-transferred .brewin-review-title { text-decoration: line-through; }
-.brewin-review-row.is-done .brewin-review-title { font-style: italic; color: var(--text-muted); }
-
-/* The Week/Day toggle sits inline in the nav row, not stacked as its own block. */
-.brewin-review-nav .brewin-view-seg { margin: 0; }
-
-/* ── Review Day view: priority breakdown + unscheduled triage ────────────────── */
-.brewin-review-priority, .brewin-review-unscheduled {
-  margin: 4px 0 14px;
-  padding: 8px 10px;
-  border: 1px solid var(--background-modifier-border);
-  border-radius: 6px;
-  background: var(--background-secondary);
-}
-.brewin-review-priority h4, .brewin-review-unscheduled h4 {
-  margin: 0 0 6px;
-  font-size: var(--font-ui-smaller);
-  text-transform: uppercase; letter-spacing: 0.03em;
-  color: var(--text-muted);
-}
-.brewin-review-unsch-head {
-  display: flex; align-items: center; gap: 4px;
-  cursor: pointer;
-  margin-bottom: 6px;
-}
-.brewin-review-unsch-head h4 { margin: 0; flex: 1; }
-.brewin-review-unsch-head .brewin-count { margin-left: auto; }
-.brewin-review-unscheduled.is-collapsed .brewin-review-unsch-head { margin-bottom: 0; }
-.brewin-review-pri-group { margin-bottom: 6px; }
-.brewin-review-pri-group:last-child { margin-bottom: 0; }
-.brewin-review-pri-label {
-  display: inline-block;
-  font-size: var(--font-ui-smaller); font-weight: 600;
-  margin-bottom: 2px;
-}
-.brewin-review-pri-group.high .brewin-review-pri-label { color: var(--text-error); }
-.brewin-review-pri-group.low .brewin-review-pri-label { color: var(--text-muted); }
-.brewin-review-pri-rows { display: flex; flex-direction: column; gap: 2px; }
-.brewin-review-pri-row {
-  display: flex; align-items: baseline; gap: 6px;
-  font-size: var(--font-ui-smaller);
-  padding: 2px 4px; border-radius: 4px;
-}
-.brewin-review-pri-row:hover { background: var(--background-modifier-hover); }
-.brewin-review-pri-time { flex: 0 0 auto; color: var(--text-muted); font-variant-numeric: tabular-nums; }
-
-.brewin-review-unsch-row {
-  display: flex; align-items: center; justify-content: space-between; gap: 8px;
-  padding: 3px 4px; border-radius: 4px;
-  font-size: var(--font-ui-smaller);
-}
-.brewin-review-unsch-row:hover { background: var(--background-modifier-hover); }
-
 /* ── Phones: clear Obsidian's navigation bar ───────────────────────────────────
    The floating bar is fixed over the bottom of the view, so each view keeps room for it — measured
    from the bar in the "Room for Obsidian's phone navigation bar" block at the end of this file.
@@ -1157,18 +1054,17 @@ body.is-phone .brewin-time { padding-bottom: calc(var(--brewin-planner-navbar-ro
 .brewin-section-header.is-foldable { cursor: pointer; user-select: none; }
 .brewin-collapsed { display: none; }
 
-/* Carried over: one-tap answers under each task. */
+/* Rows may wrap a part onto its own line, so the title column is sized from zero: a content-sized
+   one took the whole first line and pushed the action icons onto an empty line of their own. */
 .brewin-task-row { flex-wrap: wrap; }
-/* Sized from zero, not from its content: with wrapping on (for the triage strip), a content-sized
-   title column took the whole first line and pushed the action icons onto an empty line of their own. */
 .brewin-task-row > .brewin-task-main { flex: 1 1 0; }
-/* Full row width under the title, lined up with it: four chips fit on one line on a phone. */
-.brewin-task-row > .brewin-triage { flex: 0 0 100%; padding-left: 28px; display: flex; flex-wrap: wrap; gap: 6px; margin: 2px 0; }
-.brewin-dashboard .brewin-triage .brewin-triage-btn {
+
+/* Late: one Move button on the row, shown without hovering — it is the decision the row is asking for. */
+.brewin-dashboard .brewin-task-row > .brewin-move-btn {
+  flex: 0 0 auto;
+  align-self: center;
   font-size: var(--font-ui-smaller);
   padding: 0 10px;
-  /* An explicit height: Obsidian's phone buttons are input-height tall, which put four chips on
-     two rows under every carried task. */
   height: 28px;
   min-height: 0;
   line-height: 1;
@@ -1178,7 +1074,17 @@ body.is-phone .brewin-time { padding-bottom: calc(var(--brewin-planner-navbar-ro
   box-shadow: none;
   border: 1px solid var(--background-modifier-border);
 }
-.brewin-dashboard .brewin-triage .brewin-triage-btn:hover { color: var(--text-normal); }
+.brewin-dashboard .brewin-task-row > .brewin-move-btn:hover { color: var(--text-normal); }
+body.is-phone .brewin-dashboard .brewin-task-row > .brewin-move-btn { height: 44px; }
+/* On a phone a late row keeps ⋯ and Move: Edit and the focus timer are in ⋯, and the title needs the room. */
+body.is-phone .brewin-late .brewin-task-actions > .brewin-icon-btn:not([data-focus^="more:"]) { display: none; }
+body.is-phone .brewin-late .brewin-task-actions { align-self: center; }
+
+/* A reminder stays until it is acted on, so it starts below the tab bar, view header and the view's
+   own controls instead of over them. Only the top one: the rest follow it down. The phone stacks
+   notices the other way up, so there the top one is the last. */
+body:not(.is-phone) .notice.brewin-reminder-notice:first-child,
+body.is-phone .notice.brewin-reminder-notice:last-child { margin-top: calc(var(--header-height) * 3.25); }
 
 /* Training from the Fitness plan, in Today's timeline and on the calendar. */
 .brewin-agenda-row.is-training { cursor: pointer; }
@@ -1637,18 +1543,6 @@ body.is-phone .brewin-bday-row .brewin-icon-btn { opacity: 1; }
 .brewin-proj-row:hover { background: var(--background-modifier-hover); }
 .brewin-proj-row .brewin-task-link { cursor: pointer; }
 .brewin-proj-row-meta { min-width: 0; overflow-wrap: anywhere; color: var(--text-muted); font-size: var(--font-ui-smaller); }
-
-/* Review: the projects step. */
-.brewin-review-projects .brewin-review-row { align-items: flex-start; }
-.brewin-review-projects .brewin-transfer-box { margin-top: 3px; }
-.brewin-transfer-blank { visibility: hidden; }
-.brewin-review-glyph { flex: 0 0 1.2em; color: var(--text-muted); text-align: center; }
-.brewin-review-proj-main { display: flex; flex-direction: column; gap: 1px; cursor: default; }
-.brewin-review-proj-name { align-self: flex-start; font-weight: 600; cursor: pointer; }
-.brewin-review-proj-next { overflow-wrap: anywhere; }
-.brewin-review-proj-next.is-unset { color: var(--text-muted); }
-.brewin-review-proj-due { color: var(--text-error); font-size: 0.9em; }
-.brewin-review-projects .brewin-chip-mini { flex: 0 0 auto; }
 
 /* The "next action done" dialog. */
 .brewin-next-modal .brewin-capture-hint { text-align: left; }
@@ -2391,3 +2285,82 @@ body.is-phone .brewin-start-here-buttons button { min-height: 44px; }
 .brewin-meta-delivery.is-returning { background: var(--background-modifier-hover); }
 .brewin-capture-delivery { display: block; width: 100%; min-height: 44px; margin: 6px 0; text-align: left; white-space: normal; height: auto; }
 .brewin-deliveries-add { display: block; min-height: 44px; margin: 4px 0 10px; }
+
+/* ── 1.86 — the dashboard's 📆 Calendar view ──────────────────────────────────────
+   The calendar fills the pane and scrolls inside itself (its hour grid), where a list scrolls as a page. */
+.brewin-dashboard.has-menu .brewin-dash-main.is-calendar {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  padding-bottom: 0;
+}
+.brewin-dash-main.is-calendar > .brewin-dash-body { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; }
+.brewin-cal-embed.brewin-calendar { flex: 1 1 auto; height: auto; min-height: 0; padding-left: 0; padding-right: 0; }
+body.is-phone .brewin-dashboard.has-menu .brewin-dash-main.is-calendar { padding-bottom: 0; }
+
+/* ── 1.86 — the Week board: how full each day is, and seven columns that fit ──────
+   The columns share the pane's width; as it narrows they wrap to four to a row, then two, rather than
+   scrolling sideways. */
+.brewin-weekboard-wrap { container-type: inline-size; }
+.brewin-board.brewin-weekboard {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 6px;
+  overflow: visible;
+  padding-bottom: 0;
+}
+.brewin-weekboard .brewin-board-col { flex: none; min-width: 0; }
+@container (max-width: 820px) {
+  .brewin-board.brewin-weekboard { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+}
+@container (max-width: 460px) {
+  .brewin-board.brewin-weekboard { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+.brewin-dayload {
+  display: flex; flex-direction: column; gap: 2px;
+  padding: 4px 8px 6px;
+  border-bottom: 1px solid var(--background-modifier-border);
+  font-size: var(--font-ui-smaller); color: var(--text-muted);
+}
+.brewin-dayload-note { color: var(--text-faint); }
+.brewin-dayload-bar { height: 4px; border-radius: 2px; background: var(--background-modifier-border); overflow: hidden; }
+.brewin-dayload-fill { height: 100%; width: var(--fill, 0%); background: var(--interactive-accent); border-radius: 2px; }
+.brewin-board-col.is-full .brewin-dayload-text { color: var(--text-error); font-weight: 600; }
+.brewin-board-col.is-full .brewin-dayload-fill { background: var(--text-error); }
+.brewin-board-col.is-full { border-color: color-mix(in srgb, var(--text-error) 55%, var(--background-modifier-border)); }
+/* Mid-drag over a full day: the drop is still allowed, and the column says it is full. */
+.brewin-board-col.is-full.brewin-drop-active {
+  border-color: var(--text-error);
+  background: color-mix(in srgb, var(--text-error) 12%, var(--background-secondary));
+}
+.brewin-dayload-inline { margin-left: 8px; font-size: var(--font-ui-smaller); font-weight: 400; color: var(--text-muted); }
+.brewin-dayload-inline.is-full { color: var(--text-error); font-weight: 600; }
+
+/* ── 1.87 — the matrix, the Logbook, and continuing the last timer ───────────────── */
+/* The matrix: urgent across, important down; one column when the pane is narrow. */
+.brewin-matrix-wrap { container-type: inline-size; }
+.brewin-board.brewin-matrix {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  overflow: visible;
+  padding-bottom: 0;
+}
+.brewin-matrix .brewin-board-col { flex: none; min-width: 0; max-height: 46vh; }
+@container (max-width: 520px) {
+  .brewin-board.brewin-matrix { grid-template-columns: minmax(0, 1fr); }
+}
+.brewin-board-hint { margin-left: auto; font-weight: 400; color: var(--text-faint); }
+.brewin-logbook-more { margin: 10px 0 4px; }
+
+/* ▶ the last thing timed, in the menu's progress box. */
+.brewin-menu-continue {
+  display: flex; align-items: center; gap: 6px;
+  width: 100%; margin-top: 8px; text-align: left;
+}
+.brewin-menu-continue-play { flex: none; color: var(--interactive-accent); }
+.brewin-menu-continue-title { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.brewin-menu-continue-ago { flex: none; color: var(--text-faint); font-size: var(--font-ui-smaller); }
+body.is-phone .brewin-menu-continue { min-height: 44px; }
+.brewin-dashboard.is-menu-collapsed .brewin-menu-continue { display: none; }
+

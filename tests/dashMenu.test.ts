@@ -76,7 +76,6 @@ test("view counts are what is left to do in each view", () => {
   assert.equal(c.inbox, 1);
   assert.equal(c.attention, 1);
   assert.equal(c.all, 5); // everything not done, Someday included
-  assert.equal(c.review, null);
   assert.equal(c.projects, null);
   assert.ok((c.week ?? 0) >= 2);
 });
@@ -164,7 +163,7 @@ test("inbox, someday, context and project drops refuse what is already true", ()
 });
 
 test("views that aren't drop targets return null", () => {
-  for (const key of ["view:week", "view:all", "view:review", "view:attention", "view:projects", "link:calendar", "context:", "project:"]) {
+  for (const key of ["view:week", "view:all", "view:attention", "view:projects", "link:calendar", "context:", "project:"]) {
     assert.equal(resolveDrop(key, task({}), TODAY, 1), null, key);
   }
 });

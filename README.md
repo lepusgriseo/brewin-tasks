@@ -69,14 +69,35 @@ Each section says what the feature is for. Open **More** for the details.
 
 ### The dashboard
 
-A menu holds **Today, Week, Inbox, Projects, Needs attention, Review** and **All**, each with what's left in it.
-On a phone it's behind ☰.
+A menu holds **Today, Week, Calendar, Inbox, Anytime, Projects, Needs attention, All** and **Logbook**, each with
+what's left in it. On a phone it's behind ☰.
 
 <details><summary>More</summary>
 
+- **Late** is one list: tasks past their due date, or planned for a day that has gone. **Move** sends one, and
+  **Move all to…** the lot, to today, tomorrow, next week, a date you pick or Someday, in one Undo. Moving changes
+  the planned day, not the deadline, so a task past its deadline stays listed.
 - **Drag a task** onto a day, Someday, Inbox, a project or a context to send it there.
+- **Inbox and Anytime.** A task with no date and no context is unsorted and waits in the **Inbox**. Give it a context
+  and it moves to **Anytime**, grouped by context: sorted, with no day yet. A task with a date is in neither.
+- **This evening** is the last part of Today: timed things from the end of your planning window on (18:00 until you
+  change it), and tasks you marked **🌙 This evening** in their ⋯ menu, which also plans them for today. The mark
+  lapses after the day.
+- **Logbook** lists finished one-off tasks by the day they were finished, newest first, fourteen days at a time.
+  Untick one to reopen it. Repeating tasks aren't in it, since ticking one moves it on.
 - **List or board.** Board columns can be status, context, priority, project or one of your own fields. Drag a
   card to change it. Each view remembers its layout.
+- **Matrix** is a board option too: *Do now*, *Plan it*, *Quick or hand off* and *Later*. A task is important when
+  its priority is high, and urgent when it is planned for today or an earlier day, or due within two days. A
+  card can't be dragged between squares; change its priority or dates.
+- **Week as a board** has a column for each of the next seven days, sharing the pane's width (four to a row, then two,
+  as it narrows). Each says how much of the day is booked, such as *4h of 9h*, from its timed events, training and
+  the tasks that have a time block or an estimate, against your planning window (Settings, Planning the day: 09:00
+  to 18:00 until you change it). Tasks with neither are counted apart (*+2 without an estimate*). Drop a task on a
+  day that ends up over, and the notice says so, with Undo; the move is never refused.
+- **Calendar** shows the calendar inside the dashboard, beside the menu, with the same toolbar, hour grid and
+  dragging as the calendar tab. It keeps its view and day while you look at other things. **Go to → Calendar in its own
+  tab** still opens the tab.
 - **✎ Edit menu** reorders or hides anything in the menu.
 - **Save this view…** keeps the view, project, context and search under a name.
 - **Completed today** folds away at the foot of Today. Untick a one-off task to reopen it.
@@ -85,7 +106,8 @@ On a phone it's behind ☰.
 
 ### The calendar
 
-Tasks, events, project steps, training and birthdays together. Drag anything to move it.
+Tasks, events, project steps, training and birthdays together. Drag anything to move it. It is a tab of its own, and
+also the **Calendar** view in the dashboard's menu.
 
 <details><summary>More</summary>
 
@@ -109,7 +131,7 @@ down** closes the day.
 - **Top three:** starred tasks lead Today. A fourth is refused.
 - **Time blocking:** the **To plan** panel beside the calendar lists what needs a time. Drag a task on, and its
   estimate sets the length.
-- **Auto-schedule:** fits today's tasks into the free time in your working hours.
+- **Fill free time:** a button in Plan my day that fits today's unscheduled tasks into the free time in your working hours.
 
 </details>
 
@@ -128,6 +150,11 @@ Type it the way you'd say it: `Call the bank tomorrow 2pm @phone !high ~30m`.
 | `+shed`, `+"Garden path"` | an active project |
 
 - **＋** makes a task, an event or a project.
+- **The task window** opens on a title, the words it understood (`→ tomorrow · @home · high priority`), the date
+  chips and your six most-used contexts (the rest are one tap away under **+**). Time, priority, repeat, estimate,
+  project, parent, subtasks and notes sit under **More options**, which opens by itself when the task uses one. A reminder,
+  *depends on*, the *Add a checklist* button and the *Ends* date stay out of it until you switch them on in Settings
+  (Tasks); a task that already has one always shows it.
 - **From a note:** *Make this line a Planner task* turns a line into a task, with a link to it. *New task linked
   to this note* makes one that links back.
 - **From outside Obsidian:** open a [link](#links) from an iPhone Shortcut, an Android launcher or a bookmark.
@@ -177,6 +204,8 @@ Checkboxes in a task's own note are its checklist. The task shows **☑ 2/5**. T
   you.
 - One clock runs at a time. It keeps running if you close Obsidian, and shows on your other devices after a
   sync.
+- **▶ Continue** sits in the menu's progress box while no clock is running: the last thing you timed in the past
+  week, one tap to start it again. It leaves out finished tasks.
 - Every session can be edited, and time added by hand. Sessions show on the calendar as a dashed ⏱ layer.
 - **✓ Done** stops the clock and ticks the task.
 - **Pomodoro:** 25 minutes on and 5 off, with a 15-minute break every 4 rounds. All adjustable.
@@ -185,7 +214,7 @@ Checkboxes in a task's own note are its checklist. The task shows **☑ 2/5**. T
 
 ### Reminders
 
-A notice before things start, and a morning summary of what's due, overdue and coming up.
+A notice before things start, and a morning summary of what's due, late and coming up.
 
 <details><summary>More</summary>
 
@@ -193,12 +222,13 @@ A notice before things start, and a morning summary of what's due, overdue and c
 - The morning summary also covers birthdays, and what Brewin Habits and Brewin Fitness say is behind.
 - An evening notice offers **Shut down**.
 - Habit reminders come through here too, with **✓ Done** (Brewin Habits 1.10 or later).
+- Which reminders have already gone off is remembered on each device, so a phone and a computer each raise their own.
 
 </details>
 
 ### Undo
 
-Ticking, dragging, bulk changes, deleting and a whole auto-schedule can be taken back.
+Ticking, dragging, bulk changes, deleting and a whole Fill free time can be taken back.
 
 <details><summary>More</summary>
 
@@ -246,7 +276,6 @@ taking on too many at once.
 
 **Also**
 - **Milestones:** dated checkpoints, kept under `## Milestones` (`- 2027-01-15 Beta out`).
-- **Review every** N weeks puts a project in your weekly Review when it's due.
 - **Templates:** any project can be saved as one. A template is a note in the templates folder with
   `planner_template: project`. Its steps are dated from the deadline: `- [ ] Book the van [offset:: -14d]`.
 - **Statuses:** active, waiting on something, parked, someday, done. Finished projects fold away under **✓ Done**.
@@ -379,7 +408,7 @@ It works on its own, and does more alongside [Brewin Habits](https://github.com/
 
 - Habit routines sit at the top of Today, with the next habit as one big tick (Habits 1.9 or later).
 - Your training plan shows on the calendar.
-- *Needs attention* and the morning summary cover overdue tasks, habits behind and missed workouts. The plugins
+- *Needs attention* and the morning summary cover late tasks, habits behind and missed workouts. The plugins
   share these through notes in one folder. Set the same one in each, under *Settings → Habits and Fitness* here.
 
 </details>
@@ -388,9 +417,13 @@ It works on its own, and does more alongside [Brewin Habits](https://github.com/
 
 ## Settings
 
-- **General:** folders, tasks (contexts, statuses, fields), calendar, dashboard and menu, Habits and Fitness.
+- **General:** folders, tasks (contexts, which rarely used fields the task window offers, statuses, fields), calendar,
+  dashboard and menu, Habits and Fitness.
 - **Features**, each with a switch: projects, goals, birthdays, focus timer, reminders, training, planning the day,
   tasks in your notes, deliveries, other calendars. Switching one off hides it and changes no notes.
+- **Syncing between devices:** the settings are one file, shared by Obsidian Sync. A device saves only the settings it
+  changed, laid over the file as it is then, and reads the file again when another device's copy arrives, so changing the
+  menu order on a computer is not undone by the phone.
 
 ---
 
@@ -417,13 +450,14 @@ A note tagged `task`, with these properties.
 | `recurrence` | an RRULE, with `recurrence_anchor`, `recurrence_from`, `complete_instances`, `recurrence_exdates` |
 | `remind`, `remind_start` | how far ahead to remind, remind at the start |
 | `top` | the day it was in the top three |
+| `evening` | the day it was marked for the evening |
 | `time_log`, `timer_started` | focus sessions, a running clock (also on events and projects) |
 | `delivery` | a delivery's stage: `ordered`, `dispatched`, `out for delivery`, `delivered`, `missed`, `returning` |
 | `carrier`, `tracking`, `retailer` | who brings it, its tracking number, who it's from |
 | `ordered`, `delivered`, `item` | dates, and a link to its Brewin Inventory note |
 | `restock`, `paid` | restocking a consumable: how many are coming, and what was paid in all |
 
-A project can also have `time_budget` (minutes), `review_every` (weeks) and `reviewed`. Finished tasks move to a
+A project can also have `time_budget` (minutes). Finished tasks move to a
 done folder. Names a file can't hold, such as `Call: dentist`, are made safe, and the heading keeps the whole
 title.
 
@@ -436,13 +470,12 @@ title.
 - **Open:** dashboard · calendar · time report · task window for this note · Search tasks
 - **Add:** Quick capture · Add a delivery… · New event · New project… · New project from template… · New from template… · Make this
   line a Planner task · New task linked to this note
-- **Plan:** Plan my day · Shut down the day · Auto-schedule today's free time · Reschedule overdue to today ·
+- **Plan:** Plan my day · Shut down the day · Move late tasks to today ·
   Schedule active task
 - **Time:** Focus timer… · Pause the focus timer
 - **Tidy:** Archive done tasks · Archive past events · Undo the last Planner change
-- **Notes and Bases:** Create a Base of your tasks · Set task property types for Bases · Insert this week's task
-  summary · Add the task-notes list to this project note
-- **Other:** Refresh other calendars · Test a reminder · Toggle the dashboard menu
+- **Notes and Bases:** Create a Base of your tasks · Set task property types for Bases · Add the task-notes list to this project note
+- **Other:** Refresh other calendars · Toggle the dashboard menu
 
 </details>
 
@@ -470,7 +503,7 @@ title.
 | --- | --- |
 | `add=<text>` | makes a task from the text (`add` alone opens an empty task window) |
 | `add=<text>&window` | opens the task window filled in |
-| `view=` `today`, `week`, `inbox`, `attention`, `projects`, `review`, `all`, `birthdays`, `calendar`, `time`, `plan`, `shutdown` | opens that view |
+| `view=` `today`, `week`, `inbox`, `attention`, `projects`, `all`, `birthdays`, `calendar`, `time`, `plan`, `shutdown` | opens that view |
 | `edit=<task note>` | opens a task's window |
 | `focus=<note>` | opens the focus timer for a task, event or project |
 

@@ -380,7 +380,3 @@ export function matchProject<T extends { name: string }>(typed: string, projects
   return { project: null, ambiguous: [] };
 }
 
-/** One-line summary of what was understood, for the capture preview. */
-export function describeParse(p: ParsedCapture): string {
-  return p.matched.map((m) => m.label).join(" · ");
-}

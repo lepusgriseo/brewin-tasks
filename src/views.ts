@@ -4,12 +4,11 @@
 // different question — "what am I doing today", "what's coming", "what still needs a date",
 // "what's slipping" — so the view layer only has to render, never decide.
 
-import { addMinutesHM, formatISO, isoWeekOf, isoWeeksOfMonth, minutesOfDay, parseISO, shortDate } from "./dates";
-import { groupItemsByDay } from "./calendarItem";
+import { addMinutesHM, formatISO, isoWeekOf, isoWeeksOfMonth, minutesOfDay, parseISO } from "./dates";
 import { effectiveStart, occurrencesInRange, parseRRule } from "./rrule";
 import { doneTimesOn, slotProgress, TaskSlot } from "./slots";
 import { isRecurring, taskCoversDay, taskDayIndex, taskLastDay, taskSpanDays } from "./task";
-import { CalendarItem, CalendarKind, Task } from "./types";
+import { CalendarItem, Task } from "./types";
 import { isActive, isCarried } from "./status";
 
 /**
@@ -20,17 +19,19 @@ export function showStartHere(o: { tasks: number; projects: number; events: numb
   return !o.hidden && o.tasks === 0 && o.projects === 0 && o.events === 0;
 }
 
-export type DashView = "today" | "week" | "inbox" | "projects" | "goals" | "attention" | "review" | "all" | "birthdays" | "time" | "deliveries";
+export type DashView = "today" | "week" | "calendar" | "inbox" | "anytime" | "projects" | "goals" | "attention" | "all" | "logbook" | "birthdays" | "time" | "deliveries";
 
 export const DASH_VIEWS: { id: DashView; label: string; icon: string }[] = [
   { id: "today", label: "Today", icon: "📅" },
   { id: "week", label: "Week", icon: "🗓" },
+  { id: "calendar", label: "Calendar", icon: "📆" },
   { id: "inbox", label: "Inbox", icon: "📥" },
+  { id: "anytime", label: "Anytime", icon: "🗂" },
   { id: "projects", label: "Projects", icon: "⚡" },
   { id: "goals", label: "Goals", icon: "🎯" },
   { id: "attention", label: "Attention", icon: "🔴" },
-  { id: "review", label: "Review", icon: "📋" },
   { id: "all", label: "All", icon: "☰" },
+  { id: "logbook", label: "Logbook", icon: "📓" },
   { id: "birthdays", label: "Birthdays", icon: "🎂" },
   { id: "time", label: "Time", icon: "⏱" },
   { id: "deliveries", label: "Deliveries", icon: "📦" },
@@ -196,6 +197,30 @@ export function todayAgenda(
   return { overdue, timed, anytime, carried, allDayEvents, doneCount, openCount };
 }
 
+/**
+ * Today's one-line summary: what is left of the plan, what is late, what is done. "All clear" is
+ * only said when nothing is late either — it used to sit above seven late tasks.
+ */
+export function todayHeadline(n: { left: number; late: number; done: number }): string {
+  const done = `${n.done} done`;
+  if (!n.left && !n.late) return `all clear · ${done}`;
+  return [n.left ? `${n.left} left` : "", n.late ? `${n.late} late` : "", done].filter(Boolean).join(" · ");
+}
+
+/**
+ * What to add after moving late tasks to `iso`. A move changes the planned day and never the
+ * deadline, so a task past its due date stays late, and saying so beats looking as if nothing moved.
+ */
+export function movedNote(tasks: Pick<Task, "due">[], iso: string | null, todayISO: string): string {
+  const stays = tasks.filter((t) => t.due && t.due < todayISO).length;
+  if (stays) {
+    return tasks.length === 1 ? " — past its due date, so still late" : ` — ${stays} past ${stays === 1 ? "its" : "their"} due date, so still late`;
+  }
+  const after = iso ? tasks.filter((t) => t.due && t.due < iso).length : 0;
+  if (!after) return "";
+  return tasks.length === 1 ? " — after its deadline" : ` — ${after} now after ${after === 1 ? "its" : "their"} deadline`;
+}
+
 const PRIORITY_RANK: Record<string, number> = { high: 0, normal: 1, low: 2 };
 function byPriorityThenTitle(a: Task, b: Task): number {
   return (PRIORITY_RANK[a.priority] ?? 1) - (PRIORITY_RANK[b.priority] ?? 1) || a.title.localeCompare(b.title);
@@ -250,9 +275,22 @@ export function weekAgenda(tasks: Task[], fromISO: string, days = 7): DayGroup[]
   return dates.map((date) => ({ date, tasks: groups.get(date) ?? [] }));
 }
 
-/** Tasks with no date at all — the triage list after transferring from paper. */
+/**
+ * The Inbox: tasks with no date and no context — captured, not yet sorted. A context is what makes a
+ * task sorted (it says where or with what it can be done), so a task with one waits in Anytime instead.
+ */
 export function inboxTasks(tasks: Task[]): Task[] {
-  return tasks.filter((t) => isOpen(t) && !t.scheduled && !t.due).sort(byPriorityThenTitle);
+  return tasks.filter((t) => isOpen(t) && !t.scheduled && !t.due && t.contexts.length === 0).sort(byPriorityThenTitle);
+}
+
+/** Anytime: sorted but not dated — no date, at least one context. */
+export function anytimeTasks(tasks: Task[]): Task[] {
+  return tasks.filter((t) => isOpen(t) && !t.scheduled && !t.due && t.contexts.length > 0).sort(byPriorityThenTitle);
+}
+
+/** Where an undated task waits: Anytime when it has a context, else the Inbox. */
+export function undatedHome(task: Pick<Task, "contexts">): "anytime" | "inbox" {
+  return task.contexts.length > 0 ? "anytime" : "inbox";
 }
 
 /**
@@ -354,7 +392,8 @@ export function attentionTasks(tasks: Task[], todayISO: string): AttentionGroups
       continue;
     }
     if (t.due && t.due < todayISO) overdue.push(t);
-    else if (t.scheduled && t.scheduled < todayISO) slipped.push(t);
+    // The same rule as Today's: a span still running today is today's work, not late.
+    else if (isCarried(t, todayISO)) slipped.push(t);
   }
 
   overdue.sort((a, b) => (a.due ?? "").localeCompare(b.due ?? ""));
@@ -366,8 +405,7 @@ export function attentionTasks(tasks: Task[], todayISO: string): AttentionGroups
 // ── Weekly-review snapshot ───────────────────────────────────────────────────
 //
 // A frozen, range-bounded account of one ISO week for the weekly-review note: what got done,
-// what was missed, what's still live. Unlike `reviewWeek` (a day-by-day to-do transcription
-// that drops anything finished) this keeps the done work — the review is about what happened.
+// what was missed, what's still live. It keeps the done work — the review is about what happened.
 
 /** A recurring task and the occurrence dates (ascending) that fell into one bucket this week. */
 export interface RecurringHits {
@@ -495,50 +533,6 @@ export function weekTaskReview(
   };
 }
 
-/**
- * The markdown that goes under `### Tasks this week` in the review note — grouped bullet
- * lists, recurring tasks collapsed to `Title ×N`, plain text (no wikilinks: it's meant to be
- * copied onto paper). Returns the body only; the heading is owned by `fillSection`.
- */
-export function formatWeekTaskBlock(
-  r: WeekTaskReview,
-  m: { weekLabel: string; startISO: string; endISO: string; generatedISO: string }
-): string {
-  const lines: string[] = [
-    `*${m.weekLabel} · ${shortDate(m.startISO)} – ${shortDate(m.endISO)} · generated ${m.generatedISO}*`,
-  ];
-
-  if (!r.counts.done && !r.counts.missed && !r.counts.open) {
-    lines.push("", "_Nothing tracked for this week._");
-    return lines.join("\n");
-  }
-
-  const dated = (t: Task): string => {
-    const day = taskLastDay(t) ?? t.scheduled ?? t.due;
-    if (!day) return t.title;
-    const verb = t.due && !t.scheduled ? "due" : "scheduled";
-    return `${t.title} — ${verb} ${shortDate(day)}`;
-  };
-  const section = (label: string, count: number, items: string[]) => {
-    if (!items.length) return;
-    lines.push("", `**${label} — ${count}**`, ...items.map((it) => `- ${it}`));
-  };
-
-  section("Done", r.counts.done, [
-    ...r.doneOneOff.map((t) => t.title),
-    ...r.doneRecurring.map((h) => `${h.task.title} ×${h.dates.length}`),
-  ]);
-  section("Missed", r.counts.missed, [
-    ...r.missedOneOff.map(dated),
-    ...r.missedRecurring.map((h) => `${h.task.title} ×${h.dates.length}`),
-  ]);
-  section("Still open", r.counts.open, [
-    ...r.stillOpen.map((t) => (isRecurring(t) ? `${t.title} (recurring)` : dated(t))),
-  ]);
-
-  return lines.join("\n");
-}
-
 export interface ProjectGroup<T> {
   project: string;
   path: string;
@@ -573,14 +567,6 @@ export function groupByProject<T extends ProjectTaskish>(items: T[]): ProjectGro
     g.tasks.sort((a, b) => (a.scheduled ?? a.due ?? "9999").localeCompare(b.scheduled ?? b.due ?? "9999") || a.line - b.line);
   }
   return [...map.values()].sort((a, b) => b.tasks.length - a.tasks.length || a.project.localeCompare(b.project));
-}
-
-/** Count of open slots left today, for the Today header. */
-export function openSlotsToday(task: Task, todayISO: string): number {
-  const slots = slotsOf(task);
-  if (!slots.length) return 0;
-  const p = slotProgress(slots, task.completeSlots ?? {}, todayISO);
-  return p.total - p.done;
 }
 
 // ── Repeat-end helpers (shared by the task window) ───────────────────────────
@@ -634,158 +620,17 @@ export function eventMinutesOn(events: CalendarItem[], dateISO: string): number 
   return total;
 }
 
-// ── Weekly review ────────────────────────────────────────────────────────────
-//
-// One page to transcribe a whole week into a paper journal. The dashboard's Week view is
-// tasks-only, so the fixed shape of the week — gym, work, the evening blocks — was missing
-// entirely. This merges everything and orders it the way you'd write it down.
-
-export interface ReviewRow {
-  kind: CalendarKind;
-  /** "HH:MM", or null for an all-day event / undated task. */
-  time: string | null;
-  endTime: string | null;
-  title: string;
-  path: string;
-  slotTime?: string;
-  /** Project checkbox line, for opening the note at the right place. */
-  line?: number;
-  done: boolean;
-  /** Stable across renders — this is what the transfer tick is keyed on. */
-  key: string;
-}
-
-export interface ReviewDay {
-  date: string;
-  /** All-day events: the day's context, written at the top of the page. */
-  allDay: ReviewRow[];
-  /** Anything with a clock time, in clock order. */
-  timed: ReviewRow[];
-  /** Dated but untimed work — the "and also today" list. */
-  untimed: ReviewRow[];
-}
-
-function toReviewRow(it: CalendarItem): ReviewRow {
-  return {
-    kind: it.kind,
-    time: it.allDay ? null : it.start,
-    endTime: it.allDay ? null : it.end,
-    title: it.title,
-    path: it.path,
-    slotTime: it.slotTime,
-    line: it.line,
-    done: it.done,
-    // Path alone isn't unique: a multi-slot task contributes three rows on one day, and a
-    // recurring event one per day. Date + slot/time disambiguates without being positional,
-    // so a tick survives a re-render and can't drift onto a different row.
-    key: `${it.path}|${it.date}|${it.slotTime ?? it.start ?? "all-day"}`,
-  };
-}
-
-/**
- * Every day in `[fromISO, toISO]`, each split into all-day / timed / untimed.
- *
- * **Anything already done is dropped.** The page exists to be copied into a paper journal, so
- * it lists what's still to happen; a finished task is noise you'd have to skip past on every
- * line. This is applied here rather than by each caller because the three sources disagreed —
- * `expandRecurringTasks` filtered by status but `tasksToItems` never has, so completed
- * one-off tasks leaked through while completed recurring ones didn't.
- *
- * Empty days are kept — a clear Thursday is information when you're planning a week, not an
- * absence to hide. `items` should already be the expanded `CalendarItem[]` from
- * `eventsToItems` + `tasksToItems` + `projectTasksToItems`, so recurrence, multi-day spans
- * and multi-slot times are handled upstream.
- */
-export function reviewWeek(
-  items: CalendarItem[],
-  fromISO: string,
-  toISO: string,
-  opts: { includeDone?: boolean } = {}
-): ReviewDay[] {
-  const dates: string[] = [];
-  const start = Date.parse(fromISO + "T00:00:00Z");
-  const end = Date.parse(toISO + "T00:00:00Z");
-  for (let t = start; t <= end; t += 86400000) {
-    dates.push(new Date(t).toISOString().slice(0, 10));
-  }
-
-  const byDay = groupItemsByDay(opts.includeDone ? items : items.filter((i) => !i.done));
-  return dates.map((date) => {
-    const rows = (byDay.get(date) ?? []).map(toReviewRow);
-    return {
-      date,
-      // An all-day EVENT frames the day (Office Day, Parents Away); an untimed TASK is work
-      // to fit in. `sortItems` lumps both under "all-day", so they're separated here.
-      allDay: rows.filter((r) => r.time === null && r.kind === "event"),
-      timed: rows
-        .filter((r) => r.time !== null)
-        .sort((a, b) => (minutesOfDay(a.time) ?? 0) - (minutesOfDay(b.time) ?? 0) || a.title.localeCompare(b.title)),
-      untimed: rows.filter((r) => r.time === null && r.kind !== "event"),
-    };
-  });
-}
-
-/** Total rows in a week — the denominator for "12 of 34 transferred". */
-export function reviewRowCount(days: ReviewDay[]): number {
-  return days.reduce((n, d) => n + d.allDay.length + d.timed.length + d.untimed.length, 0);
-}
-
-export interface TasksByPriority {
-  high: CalendarItem[];
-  normal: CalendarItem[];
-  low: CalendarItem[];
-}
-
-/**
- * A single day's open tasks, grouped by priority — "what are my three things today" at a
- * glance, separate from the chronological transcription list `reviewWeek` builds. `items`
- * should already be the day's expanded CalendarItem[] (tasksToItems + expandRecurringTasks),
- * same source the chronological list uses, so a recurring task shows up here too.
- */
-export function tasksByPriority(items: CalendarItem[], dateISO: string): TasksByPriority {
-  const out: TasksByPriority = { high: [], normal: [], low: [] };
-  for (const it of items) {
-    if (it.kind !== "task" || it.date !== dateISO || it.done) continue;
-    out[it.priority ?? "normal"].push(it);
-  }
-  // Untimed first, then by clock — same convention as `sortItems` in calendarItem.ts.
-  const byTime = (a: CalendarItem, b: CalendarItem) => {
-    if (a.allDay !== b.allDay) return a.allDay ? -1 : 1;
-    return (minutesOfDay(a.start) ?? 0) - (minutesOfDay(b.start) ?? 0) || a.title.localeCompare(b.title);
-  };
-  out.high.sort(byTime);
-  out.normal.sort(byTime);
-  out.low.sort(byTime);
-  return out;
-}
-
-/**
- * Which week the review page should open on: **next** week when today is the last day of the
- * week (the review happens then, for the week ahead), otherwise the current week.
- *
- * Returns any date inside the target week; the caller passes it through `visibleRange` to get
- * the actual bounds, so week alignment lives in exactly one place.
- */
-export function reviewAnchor(todayISO: string, weekStart: number): string {
-  const d = new Date(todayISO + "T00:00:00Z");
-  if (Number.isNaN(d.getTime())) return todayISO;
-  // Day index within the week, 0 = the configured first day.
-  const offset = (d.getUTCDay() - weekStart + 7) % 7;
-  if (offset !== 6) return todayISO; // mid-week → this week
-  return new Date(d.getTime() + 86400000).toISOString().slice(0, 10); // last day → next week
-}
-
 /**
  * Recurring tasks projected across a date range.
  *
  * `tasksToItems` places a task on its **current** `scheduled` date only — correct for the
  * calendar and for Today, because a recurring task advances when you complete it and has no
- * meaningful presence on future days until then. For a *review* of a week you haven't lived
- * yet that's wrong: a task like the litter tray, due three times every day, would vanish
- * completely from next week's page.
+ * meaningful presence on future days until then. For a week you haven't lived yet that's
+ * wrong: a task like the litter tray, due three times every day, would vanish completely from
+ * next week's page.
  *
- * So the review expands the rule instead. Callers must pass only recurring tasks here and
- * only non-recurring ones to `tasksToItems`, or the current occurrence appears twice.
+ * So the rule is expanded instead. Callers must pass only recurring tasks here and only
+ * non-recurring ones to `tasksToItems`, or the current occurrence appears twice.
  */
 export function expandRecurringTasks(
   tasks: Task[],

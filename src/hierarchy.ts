@@ -30,10 +30,6 @@ export function childrenOf(index: TaskIndex, task: Task): Task[] {
   return index.children.get(task.path) ?? [];
 }
 
-export function hasChildren(index: TaskIndex, task: Task): boolean {
-  return childrenOf(index, task).length > 0;
-}
-
 /**
  * Children that are not finished. A `hold` child counts as open — it still blocks its
  * parent (deliberate, strict reading of "a parent isn't done until all children are").

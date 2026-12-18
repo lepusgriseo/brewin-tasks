@@ -115,7 +115,8 @@ export function dueReminders(
 
 export interface DigestCounts {
   dueCount: number;
-  overdueCount: number;
+  /** Past the due date, or planned for a day that has gone. */
+  lateCount: number;
   /** From Brewin Habits' shared backlog note — unmet/missed habits. 0 if that plugin isn't
    *  installed, hasn't written yet, or cross-plugin reporting is turned off. */
   habitsBehindCount: number;
@@ -131,12 +132,12 @@ export interface DigestCounts {
  * count, not just tasks — a clean task list with three habits behind still deserves a nudge.
  */
 export function digestSource(atMinutes: number, counts: DigestCounts): ReminderSource | null {
-  const { dueCount, overdueCount, habitsBehindCount, fitnessMissedCount } = counts;
+  const { dueCount, lateCount, habitsBehindCount, fitnessMissedCount } = counts;
   const birthdays = counts.birthdays ?? [];
-  if (!dueCount && !overdueCount && !habitsBehindCount && !fitnessMissedCount && !birthdays.length) return null;
+  if (!dueCount && !lateCount && !habitsBehindCount && !fitnessMissedCount && !birthdays.length) return null;
   // Birthdays first: a card to buy is the one thing here with a hard deadline you can't move.
   const bits: string[] = [...birthdays];
-  if (overdueCount) bits.push(`${overdueCount} overdue`);
+  if (lateCount) bits.push(`${lateCount} late`);
   if (dueCount) bits.push(`${dueCount} due today`);
   if (habitsBehindCount) bits.push(`${habitsBehindCount} habit${habitsBehindCount === 1 ? "" : "s"} behind`);
   if (fitnessMissedCount) bits.push(`${fitnessMissedCount} fitness session${fitnessMissedCount === 1 ? "" : "s"} missed`);
@@ -183,6 +184,20 @@ export function previewTimes(
   if (lead > 0 && atMinutes - lead >= 0) out.push({ minutes: atMinutes - lead, kind: "lead" });
   if (atStartOverride ?? globalAtStart) out.push({ minutes: atMinutes, kind: "start" });
   return out;
+}
+
+/** Where this device keeps which reminders have fired: its own local storage, never the synced settings. */
+export const FIRED_KEY = "brewin-reminders-fired";
+
+/** The fired-ids as local storage hands them back: a JSON list, or nothing, or something unreadable. */
+export function parseFired(raw: unknown): string[] {
+  if (typeof raw !== "string") return [];
+  try {
+    const list: unknown = JSON.parse(raw);
+    return Array.isArray(list) ? list.filter((s): s is string => typeof s === "string") : [];
+  } catch {
+    return [];
+  }
 }
 
 /** Drop fired-ids that aren't from today, so the persisted list stays small. */

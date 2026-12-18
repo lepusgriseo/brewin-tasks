@@ -62,11 +62,6 @@ export function slotTitle(slot: TaskSlot): string {
   return slot.label ? `${slot.label} ${slot.time}` : slot.time;
 }
 
-/** Is this a multi-slot task at all? */
-export function hasSlots(slots: TaskSlot[]): boolean {
-  return slots.length > 0;
-}
-
 // ── Per-day completion ───────────────────────────────────────────────────────
 
 /** Times ticked on a given day, normalised. */

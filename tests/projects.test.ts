@@ -55,8 +55,6 @@ test("reads the fields Project HQ uses, empty ones as empty — and ignores an o
     completed: null,
     area: "",
     goal: "",
-    reviewEvery: null,
-    reviewed: null,
     timeBudget: null,
     timeLog: [],
     timerStarted: null,
@@ -248,7 +246,6 @@ test("the project reads as written straight after a write", () => {
 // ── 1.73: the project window, the cap, the log, templates ────────────────────
 
 import { capRoom, newProjectNote, readLog, statusLogLine, templateFromProject } from "../src/projects.ts";
-import { reviewState } from "../src/projects.ts";
 
 test("attributes are written, replaced and taken out line by line; core fields keep their places", () => {
   const note = "---\ntags:\n  - project\nstatus: active\nwaiting_on: \"\"\narea: Personal\ngoal: \"\"\ndue:\nstarted: 2026-11-01\ncompleted:\nbudget: 20\nmodified: 2026-11-01\n---\n# P\n";
@@ -356,28 +353,6 @@ test("untagStep takes #next off one step only", () => {
   assert.equal(untagStep(lines, 0, lines[0]), true);
   assert.deepEqual(lines, ["- [ ] A", "- [ ] B #next"]);
   assert.equal(untagStep(lines, 0, lines[0]), false);
-});
-
-test("review rhythm: review_every and reviewed are read, due from the last review or the start", () => {
-  const p = projectFromFrontmatter("P.md", "P", { status: "active", started: "2026-11-01", review_every: "2 weeks", reviewed: "2026-11-25" });
-  assert.equal(p.reviewEvery, 2);
-  assert.equal(p.reviewed, "2026-11-25");
-  assert.deepEqual(reviewState(p, "2026-12-08"), { due: false, next: "2026-12-09", late: 0 });
-  assert.deepEqual(reviewState(p, "2026-12-16"), { due: true, next: "2026-12-09", late: 7 });
-  // Never reviewed: counted from the start; no start either: due now.
-  assert.equal(reviewState({ ...p, reviewed: null }, "2026-11-15").due, true);
-  assert.deepEqual(reviewState({ ...p, reviewed: null, started: null }, "2026-11-15"), { due: true, next: null, late: 0 });
-  // No rhythm, or done: never due. Nonsense values read as none.
-  assert.equal(reviewState({ ...p, reviewEvery: null }, "2027-06-01").due, false);
-  assert.equal(reviewState({ ...p, status: "done" }, "2027-06-01").due, false);
-  for (const v of [0, 99, "often", ""]) assert.equal(projectFromFrontmatter("P.md", "P", { review_every: v }).reviewEvery, null);
-});
-
-test("review rhythm is written as bare values beside the dates", () => {
-  const text = "---\nstatus: active\ndue:\nstarted: 2026-11-01\nmodified: 2026-11-01\n---\n# P\n";
-  const out = withProjectFields(text, { review_every: 2, reviewed: "2026-12-09" });
-  assert.equal(out, "---\nstatus: active\ndue:\nstarted: 2026-11-01\nreview_every: 2\nreviewed: 2026-12-09\nmodified: 2026-11-01\n---\n# P\n");
-  assert.equal(withProjectFields(out, { review_every: null }), out.replace("review_every: 2", "review_every:"));
 });
 
 import { moveStepLine } from "../src/projects.ts";

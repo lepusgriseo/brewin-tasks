@@ -190,11 +190,6 @@ export function firstOnOrAfter(rule: RRule, start: Date, from: Date): Date | nul
   return nextAfter(rule, start, from);
 }
 
-/** Does `date` fall on an occurrence of `rule` (public wrapper around the matcher)? */
-export function isOccurrence(rule: RRule, start: Date, date: Date): boolean {
-  return matches(rule, start, date);
-}
-
 /** Set (or replace) the UNTIL of an RRULE string to `untilISO` (inclusive). Drops any COUNT. */
 export function setUntil(rrule: string, untilISO: string): string {
   const until = untilISO.replace(/-/g, "");
@@ -247,16 +242,6 @@ export function occurrencesInRange(rule: RRule, start: Date, from: Date, to: Dat
     guard++;
   }
   return out;
-}
-
-/** Convenience: is `dateISO` an occurrence of `recurrence` anchored at `startISO`? */
-export function occursOnISO(recurrence: string, startISO: string | null, dateISO: string): boolean {
-  const rule = parseRRule(recurrence);
-  if (!rule) return false;
-  const date = parseISO(dateISO);
-  if (!date) return false;
-  const start = effectiveStart(rule, parseISO(startISO), date);
-  return matches(rule, start, date);
 }
 
 /** Convenience: parse + compute the next occurrence ISO string strictly after `afterISO`. */

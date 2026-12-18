@@ -3,13 +3,14 @@
 // dropping a card into another column means. The Week view's board by day stays in the view itself.
 // Pure, no Obsidian imports.
 
+import { shiftISO } from "./dates";
 import { attrMenuValues, filterValue, TaskAttribute } from "./attributes";
 import { hasContext } from "./contexts";
 import { StatusFlag, flagRefusal } from "./statusFlags";
 import { Priority, Status, Task } from "./types";
 
 /** What a board's columns are. `attr:<key>` is one of the user's attributes. */
-export type BoardField = "status" | "context" | "priority" | "project" | "day" | `attr:${string}`;
+export type BoardField = "status" | "context" | "priority" | "project" | "day" | "matrix" | `attr:${string}`;
 
 export interface BoardColumn {
   /** `status:todo`, `flag:waiting`, `context:home`, `context:` (none), `priority:high`, `project:<path>`, `attrval:<value>`. */
@@ -17,6 +18,8 @@ export interface BoardColumn {
   label: string;
   icon: string;
   tasks: Task[];
+  /** A second, quieter line under the label (the matrix says what each square means). */
+  hint?: string;
 }
 
 export interface BoardContext {
@@ -24,6 +27,8 @@ export interface BoardContext {
   attributes: readonly TaskAttribute[];
   /** Projects to offer as columns (active ones, in the menu's order). */
   projects: readonly { path: string; name: string }[];
+  /** Today, for the matrix (what is urgent depends on it). */
+  today?: string;
 }
 
 const STATUS: { id: Status; label: string; icon: string }[] = [
@@ -49,9 +54,33 @@ export function boardFields(attributes: readonly TaskAttribute[], withDay: boole
     { field: "context", label: "Context" },
     { field: "priority", label: "Priority" },
     { field: "project", label: "Project" },
+    { field: "matrix", label: "Matrix: urgent × important" },
     ...attributes.filter((a) => a.kind !== "number" && a.kind !== "date").map((a) => ({ field: `attr:${a.key}` as BoardField, label: a.label })),
   ];
 }
+
+/** A deadline or a plan this close counts as pressing. */
+export const URGENT_WITHIN_DAYS = 2;
+
+export type Quadrant = "do" | "plan" | "quick" | "later";
+
+/**
+ * Where a task sits in the urgent × important square. Important is a high priority. Urgent is a plan
+ * for today or an earlier day (it has slipped), or a deadline in the next two days or past.
+ */
+export function quadrantOf(t: Pick<Task, "priority" | "scheduled" | "due">, today: string): Quadrant {
+  const important = t.priority === "high";
+  const soon = shiftISO(today, URGENT_WITHIN_DAYS) ?? today;
+  const urgent = (!!t.scheduled && t.scheduled <= today) || (!!t.due && t.due <= soon);
+  return urgent ? (important ? "do" : "quick") : important ? "plan" : "later";
+}
+
+const MATRIX: { id: Quadrant; label: string; icon: string; hint: string }[] = [
+  { id: "do", label: "Do now", icon: "🔥", hint: "urgent · important" },
+  { id: "plan", label: "Plan it", icon: "🗓", hint: "important · not urgent" },
+  { id: "quick", label: "Quick or hand off", icon: "⚡", hint: "urgent · not important" },
+  { id: "later", label: "Later", icon: "💤", hint: "not urgent · not important" },
+];
 
 const projectName = (path: string) => path.split("/").pop()!.replace(/\.md$/, "");
 
@@ -66,6 +95,10 @@ export function boardColumns(field: BoardField, tasks: readonly Task[], ctx: Boa
       }
     }
     return cols;
+  }
+  if (field === "matrix") {
+    const today = ctx.today ?? "";
+    return MATRIX.map((q) => ({ key: `matrix:${q.id}`, label: q.label, icon: q.icon, hint: q.hint, tasks: tasks.filter((t) => quadrantOf(t, today) === q.id) }));
   }
   if (field === "priority") {
     return PRIORITY.map((p) => ({ key: `priority:${p.id}`, label: p.label, icon: p.icon, tasks: tasks.filter((t) => t.priority === p.id) }));
@@ -151,6 +184,10 @@ export function boardDrop(field: BoardField, task: Task, fromKey: string | null,
     if (task.status === status && !task.flag) return { kind: "none" };
     if (task.recurrence && status === "someday") return { kind: "refuse", reason: "repeats on its own schedule" };
     return { kind: "status", status };
+  }
+  if (field === "matrix") {
+    // The square follows from the priority and the dates, which have their own ways to change.
+    return { kind: "refuse", reason: "sits where its priority and dates put it; change those to move it" };
   }
   if (field === "priority") {
     const priority = to as Priority;
