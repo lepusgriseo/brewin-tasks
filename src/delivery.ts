@@ -186,3 +186,8 @@ export function groupDeliveries<T extends DeliveryTask>(tasks: T[], today: strin
 
 /** How many are still to come: the number beside the view. */
 export const deliveriesToCome = (tasks: DeliveryTask[]): number => tasks.filter((t) => t.delivery && t.status !== "done" && isOpen(t.delivery.stage)).length;
+
+/** A delivery task's title without its leading 📦, for messages that print their own. */
+export function plainTitle(title: string): string {
+  return title.replace(/^📦\s*/u, "");
+}

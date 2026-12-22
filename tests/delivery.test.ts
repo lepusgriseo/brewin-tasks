@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { deliveryFm, deliveryOf, expectedText, guessCarrier, isLate, nextStage, trackingTarget } from "../src/delivery";
+import { deliveryFm, deliveryOf, expectedText, guessCarrier, isLate, nextStage, plainTitle, trackingTarget } from "../src/delivery";
 
 test("delivery: read and written, ordinary tasks left alone", () => {
   assert.equal(deliveryOf({ status: "todo" }), null);
@@ -52,4 +52,9 @@ test("delivery: the view's groups", async () => {
   assert.deepEqual([g.late.length, g.today.length, g.coming.length, g.undated.length, g.goingBack.length, g.delivered.length], [1, 2, 1, 1, 1, 1]);
   assert.equal(g.today[0].due, "2026-12-12");
   assert.equal(deliveriesToCome(tasks), 5);
+});
+
+test("delivery: the leading box is dropped for messages", () => {
+  assert.equal(plainTitle("📦 New keyboard"), "New keyboard");
+  assert.equal(plainTitle("New keyboard"), "New keyboard");
 });

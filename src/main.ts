@@ -1,7 +1,7 @@
 import { EventRef, App, FuzzySuggestModal, MarkdownFileInfo, MarkdownView, Menu, normalizePath, Notice, Platform, Plugin, TAbstractFile, TFile, WorkspaceLeaf } from "obsidian";
 import { DeliveryModal, pickPlace } from "./deliveryModal";
 import { buildContextIndex, canonicaliseContext } from "./contexts";
-import { Stage, STAGE_LABEL, STAGES, trackingTarget } from "./delivery";
+import { Stage, STAGE_LABEL, STAGES, plainTitle, trackingTarget } from "./delivery";
 import { inventoryApi } from "./inventoryBridge";
 import { BrewinSettings, BrewinSettingTab, DEFAULT_SETTINGS, FOLDER_KEYS, IcsCalendar, NEW_CALENDAR_NAME, PROJECTS_CATEGORY, FEATURE_KEYS, FeatureKey, featureOn } from "./settings";
 import { cleanTaskWindowFields } from "./taskWindow";
@@ -1214,21 +1214,21 @@ export default class BrewinTasksPlugin extends Plugin {
       await this.store.setDelivery(task.path, { ...d, stage: "delivered", delivered: today });
       const res = await this.store.complete({ ...task, delivery: { ...d, stage: "delivered", delivered: today } });
       if (!res.ok) return `Marked “${task.title}” delivered, but couldn't tick it off: ${completionRefusal(res)}.`;
-      if (!inv || !itemFile) return `📦 “${task.title}” delivered`;
+      if (!inv || !itemFile) return `📦 “${plainTitle(task.title)}” delivered`;
       const before = await this.app.vault.read(itemFile);
       try {
         if (restock && inv.restocked) {
           const s = await inv.restocked(itemFile.path, { count: restock, paid: d.paid ?? null, date: today });
           const after = await this.app.vault.read(itemFile);
           if (after !== before) journal.record({ kind: "text", path: itemFile.path, before, after });
-          return `📦 “${task.title}” delivered: ${restock} more, ${s.stock} now`;
+          return `📦 “${plainTitle(task.title)}” delivered: ${restock} more, ${s.stock} now`;
         }
         const r = await inv.delivered(itemFile.path, { date: today, place });
         const after = await this.app.vault.read(itemFile);
         if (after !== before) journal.record({ kind: "text", path: itemFile.path, before, after });
-        return `📦 “${task.title}” delivered${place ? `, in ${place}` : ""}${r.returnBy ? `. Return by ${r.returnBy}${r.reminded ? " (reminder made)" : ""}` : ""}`;
+        return `📦 “${plainTitle(task.title)}” delivered${place ? `, in ${place}` : ""}${r.returnBy ? `. Return by ${r.returnBy}${r.reminded ? " (reminder made)" : ""}` : ""}`;
       } catch (e) {
-        return `📦 “${task.title}” delivered, but Inventory wasn't told: ${(e as Error).message}`;
+        return `📦 “${plainTitle(task.title)}” delivered, but Inventory wasn't told: ${(e as Error).message}`;
       }
     });
     this.refreshViews();
@@ -1242,7 +1242,7 @@ export default class BrewinTasksPlugin extends Plugin {
     await this.act(async () => {
       await this.store.setDelivery(task.path, { ...d, stage, delivered: null });
       if (task.status === "done") await this.store.reopen(task);
-      return `📦 “${task.title}”: ${STAGE_LABEL[stage].toLowerCase()}`;
+      return `📦 “${plainTitle(task.title)}”: ${STAGE_LABEL[stage].toLowerCase()}`;
     });
     this.refreshViews();
   }

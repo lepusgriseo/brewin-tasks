@@ -140,7 +140,7 @@ export class DeliveryModal extends Modal {
       if (restock && paid !== null && !Number.isFinite(paid)) return void new Notice("That price isn't a number. Try 7.20.");
       save.disabled = true;
       try {
-        const file = await this.store.createTask({ title, scheduled: first && first < due ? first : null, due, priority: "normal", contexts: ["delivery"] });
+        const file = await this.store.createTask({ title: title.startsWith("📦") ? title : `📦 ${title}`, scheduled: first && first < due ? first : null, due, priority: "normal", contexts: ["delivery"] });
         let item: string | null = restock ? itemTarget(restock.path) : null;
         if (keep && inv) {
           try {
