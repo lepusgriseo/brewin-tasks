@@ -231,7 +231,7 @@
 .brewin-dp-invalid:is(*, #brewin-never) { border-color: var(--text-error); }
 .brewin-dp-header { display: flex; align-items: center; justify-content: space-between; margin-bottom: 6px; }
 .brewin-dp-title { font-weight: 600; }
-.brewin-dp-grid { display: grid; grid-template-columns: repeat(7, 1fr); gap: 3px; }
+.brewin-dp-grid { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 3px; }
 .brewin-dp-dow { text-align: center; font-size: var(--font-ui-smaller); color: var(--text-muted); padding: 2px 0; }
 .brewin-dp-empty { aspect-ratio: 1; }
 .brewin-dp-day {
@@ -1075,10 +1075,8 @@ body.is-phone .brewin-time { padding-bottom: calc(var(--brewin-planner-navbar-ro
   border: 1px solid var(--background-modifier-border);
 }
 .brewin-dashboard .brewin-task-row > .brewin-move-btn:hover { color: var(--text-normal); }
-body.is-phone .brewin-dashboard .brewin-task-row > .brewin-move-btn { height: 44px; }
 /* On a phone a late row keeps ⋯ and Move: Edit and the focus timer are in ⋯, and the title needs the room. */
 body.is-phone .brewin-late .brewin-task-actions > .brewin-icon-btn:not([data-focus^="more:"]) { display: none; }
-body.is-phone .brewin-late .brewin-task-actions { align-self: center; }
 
 /* A reminder stays until it is acted on, so it starts below the tab bar, view header and the view's
    own controls instead of over them. Only the top one: the rest follow it down. The phone stacks
@@ -1113,7 +1111,6 @@ body.is-phone .notice.brewin-reminder-notice:last-child { margin-top: calc(var(-
 }
 
 /* Calendar toolbar controls. */
-.brewin-cal-filter.is-active { color: var(--text-accent); }
 
 /* ── Phones ─────────────────────────────────────────────────────────────────── */
 
@@ -1135,23 +1132,6 @@ body.is-phone .brewin-context-filter { margin-left: 0; max-width: 36%; }
 body.is-phone .brewin-groupby { max-width: 30%; }
 body.is-phone .brewin-select-toggle { flex: 0 0 auto; min-width: 40px; }
 
-/* The new-task button, where a thumb already is, above Obsidian's bottom bar. */
-.brewin-dashboard .brewin-fab {
-  position: sticky;
-  bottom: calc(var(--safe-area-inset-bottom, 0px) + 64px);
-  margin: 8px 4px 0 auto;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  width: 56px;
-  height: 56px;
-  padding: 0;
-  border-radius: 50%;
-  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.35);
-  z-index: 6;
-}
-.brewin-dashboard .brewin-fab svg { width: 24px; height: 24px; }
-
 /* Bigger tap targets on rows. */
 body.is-phone .brewin-task-row { padding-top: 6px; padding-bottom: 6px; }
 body.is-phone .brewin-task-row input[type="checkbox"] { width: 20px; height: 20px; }
@@ -1169,12 +1149,6 @@ body.is-phone .modal .brewin-capture-buttons {
 
 /* Calendar: one compact toolbar row of controls, and Month's side panel below the grid rather
    than squeezing it to a third of the screen. */
-body.is-phone .brewin-cal-toolbar { gap: 6px; }
-body.is-phone .brewin-cal-title { font-size: var(--font-ui-medium); }
-body.is-phone .brewin-cal-right { margin-left: 0; width: 100%; gap: 6px; }
-body.is-phone .brewin-cal-seg { flex: 1 1 auto; }
-body.is-phone .brewin-cal-seg button { flex: 1 1 0; padding-left: 4px; padding-right: 4px; }
-body.is-phone .brewin-cal-add { min-width: 40px; padding: 0 12px; }
 body.is-phone .brewin-month-row,
 body.is-phone .brewin-week-row { flex-direction: column; }
 body.is-phone .brewin-month-row > .brewin-caltasks-panel,
@@ -1185,11 +1159,6 @@ body.is-phone .brewin-today-head { flex-wrap: wrap; row-gap: 6px; }
 body.is-phone .brewin-today-date { white-space: nowrap; }
 body.is-phone .brewin-today-head .brewin-count { white-space: nowrap; }
 body.is-phone .brewin-today-head .brewin-chip-mini { margin-left: auto; height: 30px; }
-
-/* Calendar toolbar on a phone: archiving past events lives in the command palette; the zoom
-   picker is compact. Otherwise the view switcher was cut off at the right edge. */
-body.is-phone .brewin-cal-toolbar .brewin-cal-archive { display: none; }
-body.is-phone .brewin-cal-toolbar .brewin-zoom { width: auto; max-width: 84px; padding-left: 6px; padding-right: 18px; }
 
 /* All view on a phone: search gets its own line so the two pickers do not squeeze it to "Sea…". */
 body.is-phone .brewin-dashboard .brewin-toolbar.has-groupby { flex-wrap: wrap; }
@@ -1395,13 +1364,6 @@ body.is-phone .brewin-dashboard .brewin-toolbar .brewin-search { max-width: none
   .brewin-menu-scrim { transition: none; }
 }
 
-/* The new-task button floats over the list's corner; the list itself doesn't scroll the view now. */
-.brewin-dashboard.has-menu .brewin-fab {
-  position: absolute;
-  right: 16px;
-  bottom: calc(var(--brewin-planner-navbar-room, 0px) + 16px);
-  margin: 0;
-}
 
 /* Room for Obsidian's phone navigation bar. The floating bar (and the one in auto full screen) is
    fixed over the bottom of the view rather than below it; Obsidian makes room for it only in notes
@@ -1799,6 +1761,10 @@ body.is-mobile .brewin-undo-btn { min-height: 36px; padding: 0 14px; }
 .brewin-tg-event.brewin-resizing { z-index: 6; box-shadow: 0 0 0 2px var(--interactive-accent); }
 .brewin-range-preview { pointer-events: none; }
 body.is-phone .brewin-timeblock-row > .brewin-plan-panel { order: -1; }
+/* Folded on a phone it lies across the top as one row, not a column of three pieces. */
+body.is-phone .brewin-caltasks-panel.is-collapsed { align-items: stretch; margin-top: 0; padding: 0 4px; border-top: none; }
+body.is-phone .brewin-caltasks-panel.is-collapsed .brewin-caltasks-head { flex-direction: row; min-height: 44px; }
+body.is-phone .brewin-caltasks-panel.is-collapsed .brewin-caltasks-head .brewin-count { margin-left: auto; }
 .brewin-top .brewin-task-row { background: color-mix(in srgb, var(--color-yellow) 8%, transparent); }
 .brewin-meta-top { font-size: 0.9em; }
 
@@ -2083,12 +2049,6 @@ body.is-phone button.brewin-quick-next { min-height: 44px; }
   padding: 0 14px 32px;
 }
 .brewin-dashboard.is-standalone > .brewin-empty { padding: 24px 16px; }
-.brewin-dashboard.is-standalone .brewin-fab {
-  position: absolute;
-  right: 16px;
-  bottom: calc(var(--brewin-planner-navbar-room, 0px) + 16px);
-  margin: 0;
-}
 body.is-phone .brewin-dashboard.is-standalone .brewin-dash-main { padding: 0 10px calc(var(--brewin-planner-navbar-room) + 88px); }
 
 /* ── 1.74: the board of projects ──────────────────────────────────────────────────────────── */
@@ -2364,3 +2324,139 @@ body.is-phone .brewin-dashboard.has-menu .brewin-dash-main.is-calendar { padding
 body.is-phone .brewin-menu-continue { min-height: 44px; }
 .brewin-dashboard.is-menu-collapsed .brewin-menu-continue { display: none; }
 
+/* ── 1.88 · The family look ─────────────────────────────────────────────────
+   One slim bar, quiet rows, one accent. Colour and lettering come from the theme. */
+
+/* Headings: the words, a plain count, and what can be done with the lot on the right. */
+.brewin-section-header { text-transform: none; font-weight: 500; letter-spacing: 0; min-height: 32px; }
+.brewin-section-header .brewin-count { background: none; padding: 0; min-width: 0; font-weight: 500; font-size: 1em; }
+.brewin-section-header .brewin-link-btn { margin-left: auto; }
+.brewin-dashboard button.brewin-link-btn {
+  background: transparent; box-shadow: none; border: none; height: 32px; padding: 0 4px;
+  color: var(--text-accent); font-size: var(--font-ui-smaller); font-weight: 500; cursor: pointer;
+}
+
+/* Rows: a hairline between them, details as plain words with a dot between. */
+.brewin-dashboard .brewin-task-row { align-items: center; padding: 7px 0; border-radius: 0; }
+.brewin-dashboard .brewin-task-row + .brewin-task-row { border-top: 1px solid var(--background-modifier-border); }
+.brewin-dashboard .brewin-task-row > input[type="checkbox"] { margin: 0 4px 0 0; }
+.brewin-dashboard .brewin-task-meta { gap: 0; }
+.brewin-dashboard .brewin-task-meta > *:not(.brewin-meta-delivery, .brewin-meta-flag, .brewin-recur):not(:first-child)::before { content: "·"; margin: 0 6px; color: var(--text-faint); }
+.brewin-dashboard .brewin-task-meta > .brewin-meta-delivery:not(:first-child),
+.brewin-dashboard .brewin-task-meta > .brewin-meta-flag:not(:first-child),
+.brewin-dashboard .brewin-task-meta > .brewin-recur:not(:first-child) { margin-left: 8px; }
+.brewin-dashboard .brewin-task-meta .brewin-meta-ctx,
+.brewin-dashboard .brewin-task-meta .brewin-meta-project { color: var(--text-muted); }
+.brewin-dashboard .brewin-task-meta .is-late,
+.brewin-dashboard .brewin-task-meta .brewin-meta-overdue { color: var(--text-error); font-weight: 400; }
+.brewin-dashboard .brewin-meta-top { font-size: inherit; color: var(--text-accent); }
+.brewin-recur, .brewin-pri { display: inline-flex; align-items: center; vertical-align: -2px; }
+.brewin-recur svg { width: 13px; height: 13px; color: var(--text-muted); }
+.brewin-task-title > .brewin-pri { align-self: center; flex: 0 0 auto; }
+.brewin-top .brewin-meta-top { display: none; }
+.brewin-top .brewin-meta-top + *::before { display: none; }
+.brewin-pri { margin-right: 4px; color: var(--text-muted); }
+.brewin-pri svg { width: 16px; height: 16px; }
+.brewin-pri.is-high { color: var(--text-error); }
+.brewin-top .brewin-task-row { background: color-mix(in srgb, var(--interactive-accent) 14%, transparent); padding-left: 12px; padding-right: 8px; border-radius: 6px; }
+.brewin-dashboard .brewin-top .brewin-task-row + .brewin-task-row { border-top: none; margin-top: 4px; }
+.brewin-today-head .brewin-count { background: none; padding: 0; font-weight: 400; }
+.brewin-icon-btn svg { width: 16px; height: 16px; }
+
+/* List and board, as one control. */
+.brewin-layout-seg { gap: 0; padding: 2px; border-radius: 6px; background: var(--background-secondary); }
+.brewin-layout-seg button { background: transparent; box-shadow: none; border-radius: 4px; height: 26px; }
+.brewin-layout-seg button.active { background: var(--background-modifier-border); color: var(--text-normal); font-weight: 600; }
+
+/* The task window. */
+textarea.brewin-capture-title { height: var(--brewin-title-height, auto); min-height: 44px; resize: none; overflow: hidden; line-height: 1.35; }
+.brewin-capture-dots { margin-right: auto; }
+.brewin-capture-modal .brewin-more-toggle, .modal .brewin-more-toggle { border: none; border-top: 1px solid var(--background-modifier-border); border-radius: 0; padding: 0; min-height: 44px; }
+
+/* Phones: one bar, the same in every view. */
+body.is-phone .brewin-dash-header { padding-top: 0; }
+body.is-phone .brewin-dash-titlebar { gap: 0; min-height: 52px; padding: 0; }
+body.is-phone .brewin-dash-title { flex: 1 1 0; font-size: 18px; padding-left: 4px; }
+body.is-phone .brewin-dash-header .brewin-menu-btn,
+body.is-phone .brewin-cal-toolbar .brewin-menu-btn { width: 44px; height: 44px; margin-left: -8px; flex: 0 0 auto; position: relative; }
+body.is-phone .brewin-menu-btn .brewin-menu-btn-dot { top: 9px; right: 8px; }
+body.is-phone .brewin-dashboard button.brewin-bar-btn,
+body.is-phone .brewin-toolbar button.brewin-bar-btn { flex: 0 0 auto; width: 44px; min-width: 0; height: 44px; padding: 0; display: inline-flex; align-items: center; justify-content: center; }
+body.is-phone .brewin-dashboard button.brewin-bar-add,
+body.is-phone .brewin-toolbar button.brewin-bar-add { margin-left: 4px; }
+body.is-phone .brewin-bar-btn svg { width: 20px; height: 20px; }
+body.is-phone .brewin-dashboard button.brewin-link-btn { min-height: 44px; min-width: 44px; }
+body.is-phone .brewin-dashboard .brewin-search { height: 44px; }
+body.is-phone .brewin-dashboard .brewin-toolbar { flex-wrap: wrap; }
+
+/* The calendar's: the dates in the bar, Today and the views under it. */
+body.is-phone .brewin-toolbar.brewin-cal-toolbar { display: block; padding: 0 0 6px; }
+body.is-phone .brewin-cal-nav { display: flex; align-items: center; gap: 0; min-height: 52px; }
+body.is-phone .brewin-cal-title { flex: 1 1 0; min-width: 0; padding-left: 4px; font-size: 18px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+body.is-phone .brewin-cal-right { display: flex; margin: 0; width: 100%; gap: 8px; }
+body.is-phone .brewin-cal-seg { display: flex; flex: 1 1 auto; gap: 0; padding: 2px; border-radius: 6px; background: var(--background-secondary); }
+body.is-phone .brewin-toolbar .brewin-cal-seg button { flex: 1 1 0; min-width: 0; height: 40px; padding: 0 4px; background: transparent; box-shadow: none; color: var(--text-muted); border-radius: 4px; }
+body.is-phone .brewin-toolbar .brewin-cal-seg button.active { background: var(--background-modifier-border); color: var(--text-normal); font-weight: 600; }
+body.is-phone .brewin-toolbar button.brewin-cal-today { flex: 0 0 auto; height: 44px; padding: 0 12px; background: var(--background-secondary); box-shadow: none; }
+
+/* Rows on a phone: the box, the words, and one quiet ⋯. */
+body.is-phone .brewin-dashboard .brewin-task-row { min-height: 52px; }
+body.is-phone .brewin-dashboard .brewin-task-row > input[type="checkbox"] { width: 22px; height: 22px; }
+body.is-phone .brewin-task-actions > .brewin-icon-btn:not([data-focus^="more:"], :only-child) { display: none; }
+body.is-phone .brewin-dashboard .brewin-task-actions > .brewin-icon-btn { width: 44px; height: 44px; margin-right: -8px; opacity: 0.7; }
+body.is-phone .brewin-task-link { padding: 4px 0; }
+body.is-phone .brewin-section-header { min-height: 44px; margin: 8px 0 0; }
+body.is-phone .brewin-section-title[role="button"] { min-height: 44px; display: inline-flex; align-items: center; }
+body.is-phone .brewin-today-head .brewin-chip-mini { height: 40px; }
+
+/* Windows come up from the bottom, with Save always in reach. */
+.modal.brewin-planner-window > :is(.modal-header, .modal-title) { flex: 0 0 auto; }
+body.is-phone .modal-container > .modal.brewin-planner-window { align-self: flex-end; width: 100%; max-width: 100%; margin: 0; border-radius: 12px 12px 0 0; }
+body.is-phone .brewin-planner-window .modal-content { padding-bottom: 0; }
+body.is-phone .brewin-planner-window .modal-content > h3 { font-size: var(--font-ui-medium); margin: 0 0 8px; }
+body.is-phone .brewin-planner-window .modal-content > .brewin-capture-quick { order: 0; }
+body.is-phone .modal .brewin-capture-buttons { justify-content: stretch; }
+body.is-phone .modal .brewin-capture-buttons button { flex: 1 1 0; min-width: 0; min-height: 48px; margin: 0; }
+body.is-phone .modal .brewin-capture-buttons button.mod-cta { flex: 2 1 0; }
+body.is-phone .modal .brewin-capture-buttons button.brewin-capture-dots { flex: 0 0 48px; padding: 0; }
+body.is-phone .modal .brewin-capture-focus ~ .brewin-capture-cancel { display: none; }
+body.is-phone .modal .brewin-capture-hint { display: none; }
+body.is-phone .modal .brewin-chip,
+body.is-phone .modal .brewin-chip-mini { min-height: 40px; }
+body.is-phone .modal input.brewin-capture-title,
+body.is-phone .modal textarea.brewin-capture-title,
+body.is-phone .modal .dropdown,
+body.is-phone .modal .brewin-time-row input { font-size: 16px; min-height: 44px; }
+body.is-phone .brewin-plan-btns { flex-wrap: wrap; overflow-x: visible; }
+
+/* The chosen chip: two classes, or Obsidian's own button colour wins. */
+.modal button.brewin-chip-set,
+.brewin-dashboard button.brewin-chip-set { background: var(--interactive-accent); color: var(--text-on-accent); border-color: transparent; }
+.brewin-caltasks-section-head { text-transform: none; letter-spacing: 0; }
+.brewin-dashboard button.brewin-link-btn { font-family: inherit; }
+body.is-phone .brewin-today-date { flex: 1 1 100%; }
+body.is-phone .brewin-today-head { row-gap: 0; }
+.brewin-menu-icon { display: inline-flex; align-items: center; justify-content: center; }
+.brewin-menu-icon svg { width: 16px; height: 16px; color: var(--text-muted); }
+.brewin-menu-item.is-active .brewin-menu-icon svg { color: var(--text-accent); }
+.brewin-proj-outlook { border-color: transparent; padding: 1px 0; }
+
+/* A chip never outgrows its window; a long name is cut with an ellipsis. */
+.modal .brewin-chip { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.modal .brewin-time-row { flex-wrap: wrap; }
+.modal .brewin-time-row input[type="time"] { background: var(--background-modifier-form-field); color: var(--text-normal); border: 1px solid var(--background-modifier-border); border-radius: 6px; padding: 0 8px; }
+
+/* A tick box takes a thumb: the box stays 22px, the part that listens is 44. */
+body.is-phone .brewin-dashboard .brewin-task-row > input[type="checkbox"] { position: relative; }
+body.is-phone .brewin-dashboard .brewin-task-row > input[type="checkbox"]::before { content: ""; position: absolute; inset: -11px; }
+
+/* Settings rows in a phone's window: the name and its control on one line. */
+body.is-phone .modal.brewin-planner-window .setting-item.setting-item { flex-direction: row; align-items: center; }
+body.is-phone .modal.brewin-planner-window .setting-item.setting-item .setting-item-control { width: auto; flex: 0 1 auto; max-width: 62%; }
+body.is-phone .modal.brewin-planner-window .setting-item.setting-item .setting-item-control .brewin-chip { width: auto; }
+
+.brewin-dashboard .brewin-task-meta { display: block; }
+.brewin-task-title > .brewin-pri, .brewin-task-title > .brewin-expander { align-self: flex-start; margin-top: 3px; }
+body.is-phone .modal .brewin-capture-buttons button { white-space: normal; padding: 4px 8px; line-height: 1.2; height: auto; }
+body.is-phone .modal.brewin-planner-window .setting-item-info { flex: 1 1 45%; }
+body.is-phone .modal.brewin-planner-window .setting-item.setting-item .setting-item-control { min-width: 0; max-width: 52%; }

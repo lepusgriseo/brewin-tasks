@@ -18,6 +18,7 @@ class CapModal extends Modal {
   }
 
   onOpen(): void {
+    this.modalEl.addClass("brewin-planner-window");
     const { contentEl } = this;
     this.modalEl.addClass("brewin-cap-modal");
     contentEl.createEl("h3", { text: "The cap is full" });

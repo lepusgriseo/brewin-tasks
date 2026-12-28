@@ -31,6 +31,7 @@ export class NextActionModal extends Modal {
   }
 
   onOpen(): void {
+    this.modalEl.addClass("brewin-planner-window");
     const { contentEl } = this;
     const { project: p, done } = this.o;
     contentEl.addClass("brewin-next-modal");
@@ -83,7 +84,7 @@ export class NextActionModal extends Modal {
       const b = el.createEl("button", { cls: "brewin-next-step" });
       if (s.isNext) b.createSpan({ cls: "brewin-next", text: "⚡ " });
       b.createSpan({ text: plainText(s.text) || "(untitled step)" });
-      if (s.due) b.createSpan({ cls: "brewin-next-step-due", text: ` 🚩 ${s.due}` });
+      if (s.due) b.createSpan({ cls: "brewin-next-step-due", text: ` due ${s.due}` });
       b.addEventListener("click", () => this.submit(s, ""));
     }
     if (shown.length < all.length) {

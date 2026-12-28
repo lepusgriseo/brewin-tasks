@@ -20,6 +20,7 @@ export class DeleteTaskModal extends Modal {
   }
 
   onOpen(): void {
+    this.modalEl.addClass("brewin-planner-window");
     const { contentEl } = this;
     contentEl.createEl("h3", { text: "Delete task" });
     contentEl.createEl("p", { text: `"${this.title}"` });

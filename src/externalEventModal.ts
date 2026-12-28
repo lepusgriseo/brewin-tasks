@@ -13,6 +13,7 @@ export class ExternalEventModal extends Modal {
   }
 
   onOpen(): void {
+    this.modalEl.addClass("brewin-planner-window");
     const { contentEl } = this;
     const it = this.it;
     this.modalEl.addClass("brewin-external-modal");

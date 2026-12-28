@@ -57,6 +57,7 @@ export class DatePickerModal extends Modal {
   }
 
   onOpen(): void {
+    this.modalEl.addClass("brewin-planner-window");
     this.modalEl.addClass("brewin-datepicker-modal");
     // Start on the chosen day (or today), so the arrow keys work at once.
     this.focusISO = this.selectedISO ?? formatISO(todayUTC());

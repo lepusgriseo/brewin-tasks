@@ -71,6 +71,7 @@ export class ProjectModal extends Modal {
   }
 
   async onOpen(): Promise<void> {
+    this.modalEl.addClass("brewin-planner-window");
     if (!this.existing) this.templates = await this.plugin.projectTemplates();
     else {
       this.milestonesRead = readMilestones(await this.plugin.projects.read(this.existing.path));

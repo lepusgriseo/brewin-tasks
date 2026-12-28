@@ -9,6 +9,7 @@ export class KeysModal extends Modal {
   }
 
   onOpen(): void {
+    this.modalEl.addClass("brewin-planner-window");
     const { contentEl } = this;
     this.modalEl.addClass("brewin-keys-modal");
     contentEl.createEl("h3", { text: this.which === "calendar" ? "Keys on the calendar" : this.which === "project" ? "Keys in a project" : "Keys on the dashboard" });

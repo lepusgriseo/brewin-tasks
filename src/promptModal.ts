@@ -23,6 +23,7 @@ export class PromptModal extends Modal {
   }
 
   onOpen(): void {
+    this.modalEl.addClass("brewin-planner-window");
     const { contentEl } = this;
     contentEl.createEl("h3", { text: this.opts.title });
     if (this.opts.body) contentEl.createEl("p", { cls: "setting-item-description", text: this.opts.body });

@@ -20,6 +20,13 @@ import { runAsync } from "./runAsync";
 import { DashProjects } from "./dashProjects";
 import { viewOn, MENU_DRAWER_BELOW, shortDate } from "./dashShared";
 
+/** The menu draws the Planner's own symbols as line icons; the emoji stay in data, settings and links. */
+const LINE_ICON: Record<string, string> = {
+  "📅": "calendar-check", "🗓": "calendar-days", "📆": "calendar", "📥": "inbox", "🗂": "layers", "⚡": "zap",
+  "🎯": "target", "🔴": "alert-circle", "☰": "list", "📓": "book-open", "🎂": "cake", "⏱": "timer", "📦": "package",
+  "⏳": "hourglass", "🚩": "flag", "＠": "at-sign", "＋": "plus", "🔖": "bookmark", "☀️": "sun", "⏭": "skip-forward", "💭": "cloud",
+};
+
 export abstract class DashMenuPane extends DashProjects {
   // Provided by a layer further down the chain.
   abstract render(): Promise<void>;
@@ -379,7 +386,10 @@ export abstract class DashMenuPane extends DashProjects {
     el.setAttr("role", "button");
     el.tabIndex = 0;
     if (o.active) el.setAttr("aria-current", "page");
-    el.createSpan({ cls: "brewin-menu-icon", text: o.icon });
+    const glyph = el.createSpan({ cls: "brewin-menu-icon" });
+    const line = LINE_ICON[o.icon];
+    if (line) setIcon(glyph, line);
+    else glyph.setText(o.icon); // one you picked yourself
     if (o.sub) {
       const text = el.createDiv({ cls: "brewin-menu-text" });
       text.createSpan({ cls: "brewin-menu-label", text: o.label });

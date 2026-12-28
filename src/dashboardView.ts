@@ -2,7 +2,7 @@ import { groupDeliveries } from "./delivery";
 import { Menu, Notice, Platform, Scope, setIcon } from "obsidian";
 import { groupSomeday, nextWeekStart, relativeDay } from "./status";
 import { classify, groupByContext, groupByDate } from "./buckets";
-import { shiftISO, todayISO } from "./dates";
+import { nowMinutes, shiftISO, todayISO } from "./dates";
 import { pickDate } from "./datePicker";
 import { ProjectTask, ProjectTaskSource } from "./projectTasks";
 import { DASH_BINDINGS } from "./keys";
@@ -137,12 +137,6 @@ export class DashboardView extends DashMenuPane {
       this.renderChrome(main);
       this.bodyEl = main.createDiv({ cls: "brewin-dash-body" });
       await this.renderBody();
-      if (Platform.isPhone) {
-        const fab = root.createEl("button", { cls: "brewin-fab mod-cta" });
-        setIcon(fab, "plus");
-        fab.setAttr("aria-label", "New task, event or project");
-        fab.addEventListener("click", () => this.newTask());
-      }
       main.scrollTop = mainScroll;
       restoreFocus(root, focus, null);
       return;
@@ -167,13 +161,6 @@ export class DashboardView extends DashMenuPane {
     this.renderChrome(main);
     this.bodyEl = main.createDiv({ cls: "brewin-dash-body" });
     await this.renderBody();
-    // On a phone, a new task is one thumb-reach away wherever you have scrolled to.
-    if (Platform.isPhone && !this.showsCalendar()) {
-      const fab = root.createEl("button", { cls: "brewin-fab mod-cta" });
-      setIcon(fab, "plus");
-      fab.setAttr("aria-label", "New task, event or project");
-      fab.addEventListener("click", () => this.newTask());
-    }
     main.scrollTop = mainScroll;
     const menuScroller = this.menuEl.querySelector(".brewin-menu-scroll");
     if (menuScroller) menuScroller.scrollTop = menuScroll;
@@ -299,10 +286,10 @@ export class DashboardView extends DashMenuPane {
 
   protected currentTitle(): string {
     const saved = this.matchedFilter();
-    if (saved) return `🔖 ${saved.name}`;
-    if (this.project) return `⚡ ${this.projects.find((p) => p.path === this.project)?.name ?? "Project"}`;
+    if (saved) return saved.name;
+    if (this.project) return this.projects.find((p) => p.path === this.project)?.name ?? "Project";
     const v = DASH_VIEWS.find((x) => x.id === this.view);
-    return v ? `${v.icon} ${v.label}` : "";
+    return v?.label ?? "";
   }
 
   /**
@@ -311,22 +298,18 @@ export class DashboardView extends DashMenuPane {
    * and makes the keyboard flicker.
    */
   protected renderChrome(root: HTMLElement): void {
+    this.burgerEl = null;
+    // A phone's calendar has one bar of its own, with the dates in it; ☰ joins that (calendarPane's lead).
+    if (Platform.isPhone && this.showsCalendar()) return;
     const header = root.createDiv({ cls: "brewin-dash-header" });
     const bar = header.createDiv({ cls: "brewin-dash-titlebar" });
-    this.burgerEl = null;
-    if (this.drawer) {
-      const burger = bar.createEl("button", { cls: "clickable-icon brewin-menu-btn" });
-      setIcon(burger, "menu");
-      // Something is overdue: say so on the button, since the menu with its red count is shut.
-      burger.setAttr("aria-label", this.counts.attention ? `Menu — ${this.counts.attention} need attention` : "Menu");
-      burger.setAttr("aria-controls", this.menuId);
-      burger.setAttr("aria-expanded", String(this.menuOpen));
-      burger.setAttr("data-focus", "burger");
-      if (this.counts.attention) burger.createSpan({ cls: "brewin-menu-btn-dot" });
-      burger.addEventListener("click", () => this.setMenuOpen(!this.menuOpen));
-      this.burgerEl = burger;
-    }
+    if (this.drawer) this.renderBurger(bar);
     bar.createDiv({ cls: "brewin-dash-title", text: this.currentTitle() });
+    if (Platform.isPhone) {
+      this.renderPhoneBar(bar, header);
+      root.createDiv({ cls: "brewin-bulk-host" });
+      return;
+    }
     if (this.project) {
       const open = bar.createEl("button", { cls: "clickable-icon" });
       setIcon(open, "file-text");
@@ -350,66 +333,26 @@ export class DashboardView extends DashMenuPane {
       });
     }
     // List or board, for every view that can be one; a board's columns by the field picked beside it.
-    let boardPicker: ((parent: HTMLElement) => void) | null = null;
     if (!this.project && BOARD_DEFAULT[this.view]) {
       const current = this.layout();
       const lay = actions.createDiv({ cls: "brewin-layout-seg" });
-      // A phone's title bar has room for the symbols only; the names are their labels.
-      const options: (readonly ["list" | "board" | "timeline" | "overview", string, string])[] = [
-        ["list", "≡", "List"],
-        ["board", "▦", "Board"],
-      ];
-      if (this.view === "projects") options.unshift(["overview", "📊", "Overview"]);
-      if (this.view === "projects") options.push(["timeline", "▬", "Timeline"]);
-      options.forEach(([value, icon, name]) => {
-        const b = lay.createEl("button", { text: Platform.isPhone ? icon : `${icon} ${name}`, cls: current === value ? "active" : "" });
+      this.layoutOptions().forEach(([value, name]) => {
+        const b = lay.createEl("button", { text: name, cls: current === value ? "active" : "" });
         b.setAttr("aria-label", name);
         b.setAttr("aria-pressed", String(current === value));
         b.setAttr("data-focus", `layout:${value}`);
-        b.addEventListener("click", () => runAsync(async () => {
-          this.plugin.settings.layouts[this.view] = value;
-          await this.plugin.saveSettings();
-          void this.render();
-        }));
+        b.addEventListener("click", () => runAsync(() => this.setLayout(value)));
       });
-      // The columns picker: in the title bar, or on a phone in the row under it, where there's room.
-      if (current === "board" && this.view === "projects") boardPicker = (parent: HTMLElement) => {
-        const pick = parent.createEl("select", { cls: "brewin-groupby dropdown brewin-board-pick" });
-        pick.setAttr("aria-label", "Board columns");
-        pick.createEl("option", { text: "Columns: Status", value: "status" });
-        pick.createEl("option", { text: "Columns: Area", value: "area" });
-        for (const a of this.plugin.settings.projectAttributes) pick.createEl("option", { text: `Columns: ${a.label}`, value: `attr:${a.key}` });
-        pick.value = this.projectBoardBy();
-        pick.addEventListener("change", () => runAsync(async () => {
-          this.plugin.settings.boardBy.projects = pick.value;
-          await this.plugin.saveSettings();
-          void this.renderBody();
-        }));
-      };
-      else if (current === "board" && this.view !== "projects") boardPicker = (parent: HTMLElement) => {
-        const pick = parent.createEl("select", { cls: "brewin-groupby dropdown brewin-board-pick" });
-        pick.setAttr("aria-label", "Board columns");
-        for (const f of boardFields(this.plugin.settings.attributes, this.view === "week")) pick.createEl("option", { text: `Columns: ${f.label}`, value: f.field });
-        pick.value = this.boardField();
-        pick.addEventListener("change", () => runAsync(async () => {
-          this.plugin.settings.boardBy[this.view] = pick.value;
-          await this.plugin.saveSettings();
-          void this.renderBody();
-        }));
-      };
-      if (boardPicker && !Platform.isPhone) boardPicker(actions);
+// The columns picker, beside it.
+      if (current === "board") this.renderBoardPicker(actions);
     }
     const selBtn = actions.createEl("button", { cls: "brewin-select-toggle" + (this.selecting ? " mod-cta" : ""), attr: { "data-focus": "select" } });
     if ((this.view === "birthdays" || this.view === "goals" || this.view === "time" || this.view === "calendar") && !this.project) selBtn.addClass("brewin-hidden"); // there are no tasks to select
     selBtn.setText(this.selecting ? "Done" : "☑");
     selBtn.setAttr("aria-label", this.selecting ? "Finish selecting" : "Select tasks");
-    selBtn.addEventListener("click", () => {
-      this.selecting = !this.selecting;
-      if (!this.selecting) this.selected.clear();
-      void this.render();
-    });
-    // A narrow desktop pane has neither the menu's ＋ in view nor the phone's floating one.
-    if (this.drawer && !Platform.isPhone) {
+    selBtn.addEventListener("click", () => this.toggleSelecting());
+    // A narrow desktop pane has no menu, and so no ＋ of the menu's.
+    if (this.drawer) {
       const add = actions.createEl("button", { cls: "mod-cta", text: "＋" });
       add.setAttr("aria-label", "New task, event or project");
       add.addEventListener("click", () => this.newTask());
@@ -418,7 +361,131 @@ export class DashboardView extends DashMenuPane {
     // Search (when the menu isn't showing it) and the context the list is narrowed to.
     const tools = header.createDiv({ cls: "brewin-toolbar" });
     if (!this.searchInMenu() && !this.showsCalendar()) this.renderSearch(tools);
-    if (boardPicker && Platform.isPhone) boardPicker(tools);
+    this.renderFilterChips(tools);
+    if (!tools.childElementCount) tools.remove();
+
+    // A fixed host so ticking a box redraws only the bar — a full re-render would drop
+    // scroll position and search focus on every tick.
+    root.createDiv({ cls: "brewin-bulk-host" });
+  }
+
+  /** ☰, which opens the menu drawer. Something overdue shows on it, since the menu with its red count is shut. */
+  protected renderBurger(bar: HTMLElement): void {
+    const burger = bar.createEl("button", { cls: "clickable-icon brewin-menu-btn" });
+    setIcon(burger, "menu");
+    burger.setAttr("aria-label", this.counts.attention ? `Menu — ${this.counts.attention} need attention` : "Menu");
+    burger.setAttr("aria-controls", this.menuId);
+    burger.setAttr("aria-expanded", String(this.menuOpen));
+    burger.setAttr("data-focus", "burger");
+    if (this.counts.attention) burger.createSpan({ cls: "brewin-menu-btn-dot" });
+    burger.addEventListener("click", () => this.setMenuOpen(!this.menuOpen));
+    this.burgerEl = burger;
+  }
+
+  protected layoutOptions(): (readonly ["list" | "board" | "timeline" | "overview", string])[] {
+    const both = [["list", "List"], ["board", "Board"]] as const;
+    return this.view === "projects" ? [["overview", "Overview"], ...both, ["timeline", "Timeline"]] : [...both];
+  }
+
+  protected async setLayout(value: "list" | "board" | "timeline" | "overview"): Promise<void> {
+    this.plugin.settings.layouts[this.view] = value;
+    await this.plugin.saveSettings();
+    void this.render();
+  }
+
+  /** Which field a board's columns stand for. */
+  protected renderBoardPicker(parent: HTMLElement): void {
+    const projects = this.view === "projects";
+    const pick = parent.createEl("select", { cls: "brewin-groupby dropdown brewin-board-pick", attr: { "aria-label": "Board columns" } });
+    const options: [string, string][] = projects
+      ? [["status", "Status"], ["area", "Area"], ...this.plugin.settings.projectAttributes.map((a): [string, string] => [`attr:${a.key}`, a.label])]
+      : boardFields(this.plugin.settings.attributes, this.view === "week").map((f): [string, string] => [f.field, f.label]);
+    for (const [value, label] of options) pick.createEl("option", { text: `Columns: ${label}`, value });
+    pick.value = projects ? this.projectBoardBy() : this.boardField();
+    pick.addEventListener("change", () => runAsync(async () => {
+      this.plugin.settings.boardBy[this.view] = pick.value;
+      await this.plugin.saveSettings();
+      void this.renderBody();
+    }));
+  }
+
+  /**
+   * A phone's bar: ☰, the title, search, ⋯ and ＋, the same in every view. What a view can do besides
+   * is under ⋯, so nothing runs off the edge; search and any filters open a row beneath.
+   */
+  protected renderPhoneBar(bar: HTMLElement, header: HTMLElement): void {
+    const icon = (name: string, label: string, key: string, onClick: (e: MouseEvent) => void) => {
+      const b = bar.createEl("button", { cls: "clickable-icon brewin-bar-btn", attr: { "aria-label": label, "data-focus": key } });
+      setIcon(b, name);
+      b.addEventListener("click", onClick);
+      return b;
+    };
+    if (this.selecting) {
+      bar.createEl("button", { text: "Done", cls: "brewin-link-btn", attr: { "data-focus": "select", "aria-label": "Finish selecting" } }).addEventListener("click", () => this.toggleSelecting());
+    } else {
+      const searchable = this.view !== "time" || !!this.project;
+      if (searchable) {
+        const open = this.searchOpen || !!this.query;
+        icon("search", open ? "Close search" : "Search", "search-btn", () => runAsync(async () => {
+          this.searchOpen = !open;
+          if (open) this.query = "";
+          await this.render();
+          if (!open) this.contentEl.querySelector<HTMLInputElement>("input.brewin-search")?.focus();
+        })).setAttr("aria-expanded", String(open));
+      }
+      icon("more-horizontal", "More for this view", "view-more", (e) => this.viewMenu(e)).setAttr("aria-haspopup", "menu");
+      const add = icon("plus", "New task, event or project", "add", () => this.newTask());
+      add.removeClass("clickable-icon");
+      add.addClass("mod-cta", "brewin-bar-add");
+    }
+
+    const tools = header.createDiv({ cls: "brewin-toolbar" });
+    if (this.searchOpen || this.query) this.renderSearch(tools);
+    if (!this.project && BOARD_DEFAULT[this.view] && this.layout() === "board") this.renderBoardPicker(tools);
+    this.renderFilterChips(tools);
+    if (!tools.childElementCount) tools.remove();
+  }
+
+  protected toggleSelecting(): void {
+    this.selecting = !this.selecting;
+    if (!this.selecting) this.selected.clear();
+    void this.render();
+  }
+
+  /** ⋯ in a phone's bar: the view's layout, grouping, selecting, and the day's two rituals. */
+  protected viewMenu(e: MouseEvent): void {
+    const menu = new Menu();
+    if (this.project) {
+      const path = this.project;
+      menu.addItem((i) => i.setTitle("Open the project note").setIcon("file-text").onClick(() => this.openNote(path)));
+    } else if (BOARD_DEFAULT[this.view]) {
+      const current = this.layout();
+      const icons = { list: "list", board: "layout-grid", timeline: "calendar-range", overview: "layout-dashboard" };
+      for (const [value, name] of this.layoutOptions()) menu.addItem((i) => i.setTitle(name).setIcon(icons[value]).setChecked(current === value).onClick(() => runAsync(() => this.setLayout(value))));
+    }
+    if (this.view === "all" && !this.project && !this.isBoard()) {
+      menu.addSeparator();
+      const by: [GroupBy, string][] = [["date", "date"], ["context", "context"], ...this.plugin.settings.attributes.map((a): [GroupBy, string] => [`attr:${a.key}`, a.label])];
+      for (const [value, label] of by) menu.addItem((i) => i.setTitle(`Group by ${label}`).setIcon("group").setChecked(this.groupBy === value).onClick(() => {
+        this.groupBy = value;
+        void this.renderBody();
+      }));
+    }
+    if (this.view === "today" && !this.project) {
+      menu.addSeparator();
+      menu.addItem((i) => i.setTitle("Plan my day").setIcon("sun").onClick(() => this.plugin.planDay()));
+      menu.addItem((i) => i.setTitle("Shut down the day").setIcon("moon").onClick(() => this.plugin.shutDown()));
+    }
+    // There are no tasks to select in these.
+    if (this.project || !["birthdays", "goals", "time"].includes(this.view)) {
+      menu.addSeparator();
+      menu.addItem((i) => i.setTitle("Select tasks").setIcon("check-square").onClick(() => this.toggleSelecting()));
+    }
+    showMenuFor(menu, e);
+  }
+
+  /** What the list is narrowed to, each with its ✕. */
+  protected renderFilterChips(tools: HTMLElement): void {
     if (this.contextFilter) {
       const chip = tools.createEl("button", { cls: "brewin-filter-chip", text: `@${this.contextFilter} ✕` });
       chip.setAttr("aria-label", `Stop filtering by @${this.contextFilter}`);
@@ -437,11 +504,6 @@ export class DashboardView extends DashMenuPane {
       chip.setAttr("aria-label", `Stop showing only ${attrLabel}`);
       chip.addEventListener("click", () => this.go({ attr: null }));
     }
-    if (!tools.childElementCount) tools.remove();
-
-    // A fixed host so ticking a box redraws only the bar — a full re-render would drop
-    // scroll position and search focus on every tick.
-    root.createDiv({ cls: "brewin-bulk-host" });
   }
 
   /** The list for the current view, filtered by context and search. */
@@ -551,10 +613,10 @@ export class DashboardView extends DashMenuPane {
     // ── Buckets (All) ──
     const late = [...buckets.overdue, ...buckets.carried];
     if (late.length) this.renderLate(root, late, today);
-    this.section(root, "📌 Today", buckets.today, "brewin-today");
+    this.section(root, "Today", buckets.today, "brewin-today");
 
     if (buckets.upcoming.length) {
-      const head = this.sectionHeader(root, "🗓 Upcoming", buckets.upcoming.length);
+      const head = this.sectionHeader(root, "Upcoming", buckets.upcoming.length);
       const body = root.createDiv();
       this.foldHeading(head, body, true);
       for (const group of groupByDate(buckets.upcoming)) {
@@ -563,8 +625,8 @@ export class DashboardView extends DashMenuPane {
       }
     }
 
-    this.section(root, "📥 Unplanned", buckets.unplanned, "brewin-unplanned");
-    this.section(root, "⏸ On hold", buckets.onhold, "brewin-onhold");
+    this.section(root, "Unplanned", buckets.unplanned, "brewin-unplanned");
+    this.section(root, "On hold", buckets.onhold, "brewin-onhold");
     if (buckets.someday.length) this.renderSomeday(root, buckets.someday);
 
     // ── Project tasks ──
@@ -572,7 +634,7 @@ export class DashboardView extends DashMenuPane {
       const src = new ProjectTaskSource(this.app, this.plugin.settings);
       const projTasks = await src.getProjectTasks();
       if (projTasks.length) {
-        this.sectionHeader(root, "⚡ Project tasks", projTasks.length);
+        this.sectionHeader(root, "Project tasks", projTasks.length);
         const byProject = new Map<string, ProjectTask[]>();
         projTasks.forEach((p) => {
           if (!byProject.has(p.projectName)) byProject.set(p.projectName, []);
@@ -587,7 +649,7 @@ export class DashboardView extends DashMenuPane {
 
     // ── Checkbox tasks in other notes, by note ──
     if (notes.length) {
-      this.sectionHeader(root, "🗒 In your notes", notes.length);
+      this.sectionHeader(root, "In your notes", notes.length);
       const src = new ProjectTaskSource(this.app, this.plugin.settings);
       const byNote = new Map<string, ProjectTask[]>();
       for (const pt of notes) byNote.set(pt.projectPath, [...(byNote.get(pt.projectPath) ?? []), pt]);
@@ -601,7 +663,7 @@ export class DashboardView extends DashMenuPane {
     if (this.plugin.settings.showCompleted) {
       const done = tasks.filter((t) => t.status === "done" && t.completed === today);
       if (done.length) {
-        this.sectionHeader(root, "✅ Done today", done.length);
+        this.sectionHeader(root, "Done today", done.length);
         done.forEach((t) => this.taskRow(root, t, true));
       }
     }
@@ -745,10 +807,10 @@ export class DashboardView extends DashMenuPane {
    * to move it. It was three names on three screens, with four buttons under every row.
    */
   protected renderLate(root: HTMLElement, tasks: Task[], today: string): void {
-    const head = this.sectionHeader(root, "⏳ Late", tasks.length);
+    const head = this.sectionHeader(root, "Late", tasks.length);
     // Red when a deadline has been missed; the rows say which.
     if (tasks.some((t) => t.due && t.due < today)) head.addClass("brewin-overdue");
-    const all = head.createEl("button", { text: "Move all to… ▾", cls: "brewin-chip-mini", attr: { "data-focus": "move-late" } });
+    const all = head.createEl("button", { text: "Move all", cls: "brewin-link-btn", attr: { "data-focus": "move-late", "aria-haspopup": "menu", "aria-label": "Move all the late tasks to…" } });
     all.addEventListener("click", (e) => {
       e.stopPropagation();
       this.moveMenu(e, tasks, today);
@@ -802,7 +864,7 @@ export class DashboardView extends DashMenuPane {
 
   /** Someday: things that will never get a date, read as lists — one per context. */
   protected renderSomeday(root: HTMLElement, tasks: Task[]): void {
-    const head = this.sectionHeader(root, "💭 Someday", tasks.length);
+    const head = this.sectionHeader(root, "Someday", tasks.length);
     const body = root.createDiv({ cls: "brewin-someday" });
     this.foldable(head, body, "someday");
     for (const g of groupSomeday(tasks)) {
@@ -870,7 +932,7 @@ export class DashboardView extends DashMenuPane {
         const when = r.inDays === 0 ? "today 🎉" : r.inDays === 1 ? "tomorrow" : r.inDays <= 31 ? `in ${r.inDays} days` : "";
         const meta = [r.age != null ? `turns ${r.age}` : "", when].filter(Boolean).join(" · ");
         if (meta) main.createSpan({ cls: "brewin-bday-meta", text: meta });
-        this.iconBtn(row, "✏️", `Change ${r.person.name}'s birthday`, () => this.promptBirthday(r.person));
+        this.iconBtn(row, "pencil", `Change ${r.person.name}'s birthday`, () => this.promptBirthday(r.person));
       }
     }
 
@@ -1008,8 +1070,12 @@ export class DashboardView extends DashMenuPane {
         done: a.doneCount,
       }),
     });
-    head.createEl("button", { text: "☀️ Plan my day", cls: "brewin-chip-mini", attr: { "data-focus": "plan-day" } }).addEventListener("click", () => this.plugin.planDay());
-    head.createEl("button", { text: "🌙 Shut down", cls: "brewin-chip-mini", attr: { "data-focus": "shut-down" } }).addEventListener("click", () => this.plugin.shutDown());
+    const planBtn = () => head.createEl("button", { text: "Plan my day", cls: "brewin-chip-mini", attr: { "data-focus": "plan-day" } }).addEventListener("click", () => this.plugin.planDay());
+    const shutBtn = () => head.createEl("button", { text: "Shut down", cls: "brewin-chip-mini", attr: { "data-focus": "shut-down" } }).addEventListener("click", () => this.plugin.shutDown());
+    // A phone shows the one the time of day calls for; both are always under ⋯.
+    const evening = nowMinutes() >= planWindow(this.plugin.settings.autoScheduleStart, this.plugin.settings.autoScheduleEnd).to;
+    if (!Platform.isPhone || !evening) planBtn();
+    if (!Platform.isPhone || evening) shutBtn();
 
     this.renderRoutines(root);
 
@@ -1044,7 +1110,7 @@ export class DashboardView extends DashMenuPane {
       const strip = root.createDiv({ cls: "brewin-allday-strip" });
       a.allDayEvents.forEach((e) => {
         const isTraining = e.path.startsWith("training:");
-        const chip = strip.createSpan({ cls: "brewin-allday-chip" + (isTraining ? " is-training" : ""), text: isTraining ? `🛌 ${e.title}` : e.title });
+        const chip = strip.createSpan({ cls: "brewin-allday-chip" + (isTraining ? " is-training" : ""), text: e.title });
         if (e.location) chip.setAttr("title", `📍 ${e.location}`);
         // A rest day from the Fitness plan has no note behind it to open; another calendar's event, its details.
         const external = this.plugin.ics.item(e.path);
@@ -1058,7 +1124,7 @@ export class DashboardView extends DashMenuPane {
     const top = tasks.filter((t) => isTop(t, today));
     const topOpen = new Set(top.filter((t) => t.status !== "done").map((t) => t.path));
     if (top.length) {
-      this.sectionHeader(root, "⭐ Top 3", topOpen.size);
+      this.sectionHeader(root, "Top 3", topOpen.size).querySelector(".brewin-count")?.remove(); // "Top 3 1" reads as a slip
       const band = root.createDiv({ cls: "brewin-top" });
       for (const t of top) this.taskRow(band, t, t.status === "done");
     }
@@ -1072,17 +1138,17 @@ export class DashboardView extends DashMenuPane {
     const eveningFrom = planWindow(this.plugin.settings.autoScheduleStart, this.plugin.settings.autoScheduleEnd).to;
     const split = splitEvening({ timed: a.timed, anytime }, today, eveningFrom);
     if (split.day.length) {
-      this.sectionHeader(root, "⏰ Timed", split.day.length);
+      this.sectionHeader(root, "Timed", split.day.length);
       this.renderTimedRows(root.createDiv(), split.day, today);
     }
 
     if (split.anytime.length) {
-      this.sectionHeader(root, "📋 Anytime", split.anytime.length);
+      this.sectionHeader(root, "Anytime", split.anytime.length);
       const body = root.createDiv();
       split.anytime.forEach((t) => this.taskRow(body, t));
     }
     if (split.evening.length || split.eveningTasks.length) {
-      this.sectionHeader(root, "🌙 This evening", split.evening.length + split.eveningTasks.length);
+      this.sectionHeader(root, "This evening", split.evening.length + split.eveningTasks.length);
       const body = root.createDiv();
       this.renderTimedRows(body, split.evening, today);
       split.eveningTasks.forEach((t) => this.taskRow(body, t));
@@ -1090,7 +1156,7 @@ export class DashboardView extends DashMenuPane {
 
     // Checkbox tasks in other notes planned or due by today — a to-do in a day note, a dated line elsewhere.
     const noteDue = notes.filter((pt) => (pt.scheduled !== null && pt.scheduled <= today) || (pt.due !== null && pt.due <= today));
-    if (noteDue.length) this.noteSection(root, "🗒 In your notes", noteDue, today);
+    if (noteDue.length) this.noteSection(root, "In your notes", noteDue, today);
     this.renderStepsToday(root, today);
 
     if (!a.overdue.length && !a.timed.length && !a.anytime.length && !a.carried.length && !top.length && !noteDue.length) {
@@ -1172,7 +1238,7 @@ export class DashboardView extends DashMenuPane {
     const n = done.doneOneOff.length + done.doneRecurring.length;
     if (!n) return;
     const s = this.plugin.settings;
-    const head = this.sectionHeader(root, "✅ Completed", n);
+    const head = this.sectionHeader(root, "Completed", n);
     head.addClass("brewin-done-head");
     const chevron = head.createSpan({ cls: "brewin-fold-chevron", text: s.todayDoneOpen ? "▾" : "▸" });
     chevron.setAttr("aria-hidden", "true");
@@ -1268,7 +1334,7 @@ export class DashboardView extends DashMenuPane {
     if (!list.length) {
       root.createDiv({ cls: "brewin-empty", text: "Inbox zero — everything has a date, a context or a Someday." });
     } else {
-      this.sectionHeader(root, "📥 Needs a context or a day", list.length);
+      this.sectionHeader(root, "Needs a context or a day", list.length);
       list.forEach((t) => this.taskRow(root, t));
     }
     if (someday.length) this.renderSomeday(root, someday);
@@ -1323,10 +1389,10 @@ export class DashboardView extends DashMenuPane {
     }
     if (late.length) this.renderLate(root, late, today);
     if (g.onhold.length) {
-      this.sectionHeader(root, "⏸ On hold", g.onhold.length);
+      this.sectionHeader(root, "On hold", g.onhold.length);
       g.onhold.forEach((t) => this.taskRow(root, t));
     }
-    if (notesPast.length) this.noteSection(root, "🗒 In your notes — past their date", notesPast, today);
+    if (notesPast.length) this.noteSection(root, "In your notes — past their date", notesPast, today);
   }
 
   /** Checkbox tasks from other notes, earliest first, each saying which note it is in. */
@@ -1350,7 +1416,7 @@ export class DashboardView extends DashMenuPane {
         items.forEach((pt) => this.projectRow(parent, src, pt, today, false));
       }
     };
-    this.sectionHeader(root, "⚡ From your projects", now.length);
+    this.sectionHeader(root, "From your projects", now.length);
     if (now.length) byProject(root.createDiv(), now);
     else root.createDiv({ cls: "brewin-empty", text: "No project steps planned for today." });
     if (late.length) {

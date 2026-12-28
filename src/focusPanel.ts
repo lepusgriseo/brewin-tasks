@@ -424,6 +424,7 @@ class LeaveModal extends Modal {
   }
 
   onOpen(): void {
+    this.modalEl.addClass("brewin-planner-window");
     const { contentEl } = this;
     this.modalEl.addClass("brewin-focus-leave");
     contentEl.createEl("h3", { text: "The timer is still running" });

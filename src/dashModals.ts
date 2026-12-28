@@ -12,6 +12,7 @@ export class SubtaskPrompt extends Modal {
   }
 
   onOpen(): void {
+    this.modalEl.addClass("brewin-planner-window");
     const { contentEl } = this;
     contentEl.createEl("h3", { text: "Add subtask" });
     contentEl.createDiv({ cls: "brewin-capture-hint", text: `Under: ${this.parentTitle}` });
@@ -44,6 +45,7 @@ export class ContextPromptModal extends Modal {
     super(app);
   }
   onOpen(): void {
+    this.modalEl.addClass("brewin-planner-window");
     const { contentEl } = this;
     contentEl.createEl("h3", { text: "Add a context" });
     const input = contentEl.createEl("input", { type: "text" });
@@ -88,6 +90,7 @@ export class EstimatePromptModal extends Modal {
     super(app);
   }
   onOpen(): void {
+    this.modalEl.addClass("brewin-planner-window");
     const { contentEl } = this;
     contentEl.createEl("h3", { text: "Set an estimate" });
     contentEl.createEl("p", {

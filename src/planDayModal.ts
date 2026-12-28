@@ -40,6 +40,7 @@ export class PlanDayModal extends Modal {
   }
 
   onOpen(): void {
+    this.modalEl.addClass("brewin-planner-window");
     this.modalEl.addClass("brewin-plan-modal");
     this.draw();
   }
@@ -260,7 +261,7 @@ export class PlanDayModal extends Modal {
     auto.addEventListener("click", () => runAsync(async () => {
       await this.plugin.act(async () => this.plugin.autoScheduleMessage(await this.plugin.autoScheduleToday()));
     }));
-    const cal = tools.createEl("button", { text: "📅 Place them on the calendar", attr: { "data-focus": "calendar" } });
+    const cal = tools.createEl("button", { text: "Place them on the calendar", attr: { "data-focus": "calendar" } });
     cal.addEventListener("click", () => {
       this.close();
       void this.plugin.openCalendarDay(this.today);

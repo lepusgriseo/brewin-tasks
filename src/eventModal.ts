@@ -4,6 +4,8 @@ import { eventMinutes } from "./timeTracking";
 import { App, Modal, Notice, Setting, TFile } from "obsidian";
 import { pickDate } from "./datePicker";
 import { EventStore } from "./eventStore";
+import { shortDate } from "./dashShared";
+import { extrasButton, WindowExtra } from "./windowParts";
 import { BrewinSettings } from "./settings";
 import { RECUR_PRESETS } from "./recurrencePresets";
 import { RecurrenceScopeModal } from "./recurrenceScopeModal";
@@ -238,6 +240,7 @@ export class EventModal extends Modal {
   }
 
   onOpen(): void {
+    this.modalEl.addClass("brewin-planner-window");
     const { contentEl } = this;
     contentEl.createEl("h3", { text: this.existing ? "Edit event" : "New event" });
     this.renderTemplatePicker(contentEl);
@@ -291,7 +294,7 @@ export class EventModal extends Modal {
     // Date
     const dateRow = contentEl.createDiv({ cls: "brewin-capture-dates" });
     const dateBtn = dateRow.createEl("button", { cls: "brewin-chip brewin-chip-set" });
-    const render = () => dateBtn.setText(`📅 ${this.date}`);
+    const render = () => dateBtn.setText(shortDate(this.date));
     render();
     dateBtn.addEventListener("click", () => runAsync(async () => {
       const r = await pickDate(this.app, this.date, this.settings.firstDayOfWeek, {
@@ -359,9 +362,9 @@ export class EventModal extends Modal {
     updateConditional = () => {
       timeWrap.toggleClass("brewin-hidden", this.allDay);
       endWrap.toggleClass("brewin-hidden", !this.allDay);
-      endBtn.setText(this.endInclusive ? `📅 Ends ${this.endInclusive}` : "📅 End date (optional)");
+      endBtn.setText(this.endInclusive ? `Ends ${shortDate(this.endInclusive)}` : "End date (optional)");
       endBtn.toggleClass("brewin-chip-set", !!this.endInclusive);
-      endsOnBtn.setText(this.timedEndDate ? `📅 ${this.timedEndDate}` : "📅 same day");
+      endsOnBtn.setText(this.timedEndDate ? shortDate(this.timedEndDate) : "same day");
       endsOnBtn.toggleClass("brewin-chip-set", !!this.timedEndDate);
     };
     updateConditional();
@@ -544,20 +547,12 @@ export class EventModal extends Modal {
     }
 
     const btns = contentEl.createDiv({ cls: "brewin-capture-buttons" });
-    if (this.existing) {
-      const del = btns.createEl("button", { text: "🗑", cls: "brewin-delete-btn" });
-      del.setAttr("aria-label", "Delete event");
-      del.addEventListener("click", () => this.deleteEvent());
-    }
-    btns.createEl("button", { text: "Cancel" }).addEventListener("click", () => this.close());
-    if (this.existing) {
-      btns.createEl("button", { text: "Open note" }).addEventListener("click", () => this.openNote());
-    }
-    if (this.templateLib) {
-      const asTpl = btns.createEl("button", { text: "Save as template" });
-      asTpl.setAttr("aria-label", "Make a reusable template from these settings");
-      asTpl.addEventListener("click", () => this.saveAsTemplate());
-    }
+    const extras: WindowExtra[] = [];
+    if (this.existing) extras.push({ title: "Open note", icon: "file-text", run: () => this.openNote() });
+    if (this.templateLib) extras.push({ title: "Save as template", icon: "copy-plus", run: () => this.saveAsTemplate() });
+    if (this.existing) extras.push({ title: "Delete event…", icon: "trash", run: () => this.deleteEvent() });
+    extrasButton(btns, "More for this event", extras);
+    btns.createEl("button", { text: "Cancel", cls: "brewin-capture-cancel" }).addEventListener("click", () => this.close());
     btns.createEl("button", { text: this.existing ? "Save" : "Add event", cls: "mod-cta" }).addEventListener("click", () => runAsync(async () => this.save()));
   }
 
@@ -716,7 +711,7 @@ export class EventModal extends Modal {
       endSel.value = this.repeatEnd;
       untilBtn.toggleClass("brewin-hidden", this.repeatEnd !== "on");
       countInput.toggleClass("brewin-hidden", this.repeatEnd !== "after");
-      untilBtn.setText(this.repeatUntil ? `📅 ${this.repeatUntil}` : "📅 Pick a date");
+      untilBtn.setText(this.repeatUntil ? shortDate(this.repeatUntil) : "Pick a date");
       untilBtn.toggleClass("brewin-chip-set", !!this.repeatUntil);
       countInput.value = String(this.repeatCount);
     };

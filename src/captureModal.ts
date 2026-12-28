@@ -1,4 +1,4 @@
-import { App, Menu, Modal, Notice, Setting, TFile } from "obsidian";
+import { App, Menu, Modal, Notice, Platform, Setting, TFile } from "obsidian";
 import { STAGE_LABEL } from "./delivery";
 import { pickDate } from "./datePicker";
 import { addDays, addMinutesHM, formatHM, formatISO, minutesOfDay, todayISO, todayUTC } from "./dates";
@@ -35,6 +35,8 @@ import { ProjectTaskSource } from "./projectTasks";
 import { ProjectSuggestModal } from "./projectSuggestModal";
 import { addChecklistItem, checklistItems, setChecklistItem } from "./checklist";
 import { isSubmitKey } from "./a11y";
+import { extrasButton, WindowExtra } from "./windowParts";
+import { shortDate } from "./dashShared";
 import { runAsync } from "./runAsync";
 
 /** Create-or-edit a task: title + scheduled/due via date-picker + priority + context + repeat. */
@@ -180,6 +182,7 @@ export class CaptureModal extends Modal {
   }
 
   onOpen(): void {
+    this.modalEl.addClass("brewin-planner-window");
     this.modalEl.addClass("brewin-capture-modal");
     const { contentEl } = this;
     const sw = !this.existing ? this.switchTo : undefined;
@@ -207,16 +210,23 @@ export class CaptureModal extends Modal {
     this.renderTemplatePicker(contentEl);
 
     // Title
-    const titleInput = contentEl.createEl("input", {
-      type: "text",
+    // A box that grows, so a long title is read whole; Enter still saves rather than breaking the line.
+    const titleInput = contentEl.createEl("textarea", {
       cls: "brewin-capture-title",
       // The title understands dates, times, repeats and sigils — the placeholder says so.
       placeholder: this.existing ? "What needs doing?" : "e.g. Call bank tomorrow 2pm @home !high",
     });
+    titleInput.rows = 1;
     titleInput.value = this.title;
+    const grow = () => {
+      titleInput.setCssProps({ "--brewin-title-height": "auto" });
+      titleInput.setCssProps({ "--brewin-title-height": `${titleInput.scrollHeight + 2}px` });
+    };
+    window.setTimeout(grow, 0);
     titleInput.setAttr("aria-label", "Task title");
     titleInput.addEventListener("keydown", (e) => {
       if (!isSubmitKey(e)) return; // not while an IME is still choosing the word
+      e.preventDefault();
       applyNL(true); // fold the sentence into fields before it's written
       if (this.title.trim()) void this.save();
     });
@@ -273,28 +283,40 @@ export class CaptureModal extends Modal {
     };
 
     titleInput.addEventListener("input", () => {
+      if (/\n/.test(titleInput.value)) titleInput.value = titleInput.value.replace(/\s*\n\s*/g, " "); // pasted lines
+      grow();
       this.title = titleInput.value;
       applyNL(false);
     });
     titleInput.addEventListener("blur", () => applyNL(true));
     // Words given from outside (a link, a selection) say what was understood in them straight away.
     if (!this.existing && this.title) applyNL(false);
-    window.setTimeout(() => titleInput.focus(), 0);
+    // Opening a task to look at it shouldn't bring a phone's keyboard up over half of it.
+    if (!(Platform.isPhone && this.existing)) window.setTimeout(() => titleInput.focus(), 0);
 
     // Date chips
     const dateRow = contentEl.createDiv({ cls: "brewin-capture-dates" });
     const schedBtn = dateRow.createEl("button", { cls: "brewin-chip" });
     const endBtn = dateRow.createEl("button", { cls: "brewin-chip" });
     const dueBtn = dateRow.createEl("button", { cls: "brewin-chip" });
+    /** Today, Tomorrow…: the one the task is on is lit, and the date chip needn't repeat it. */
+    const quickBtns: [HTMLElement, string | null][] = [];
     const renderDates = () => {
-      schedBtn.setText(this.scheduled ? `📅 ${this.scheduled}` : "📅 Schedule");
+      let onQuick = false;
+      for (const [b, iso] of quickBtns) {
+        const on = !!iso && iso === this.scheduled;
+        onQuick ||= on;
+        b.toggleClass("brewin-chip-set", on);
+        b.setAttr("aria-pressed", String(on));
+      }
+      schedBtn.setText(this.scheduled ? shortDate(this.scheduled) : "Pick a day");
       // The end date is meaningless without a start, so it stays disabled until there is one.
-      endBtn.setText(this.endDate ? `→ ${this.endDate}` : "→ Ends");
+      endBtn.setText(this.endDate ? `to ${shortDate(this.endDate)}` : "Ends");
       endBtn.toggleClass("brewin-chip-disabled", !this.scheduled);
       // A multi-day task is rare: the chip appears when it's switched on in Settings, or the task has one.
       endBtn.toggleClass("brewin-hidden", !fieldShown(this.settings.taskWindowFields, "endDate", !!this.endDate));
-      dueBtn.setText(this.due ? `🚩 ${this.due}` : "🚩 Due");
-      schedBtn.toggleClass("brewin-chip-set", !!this.scheduled);
+      dueBtn.setText(this.due ? `Due ${shortDate(this.due)}` : "Due");
+      schedBtn.toggleClass("brewin-chip-set", !!this.scheduled && !onQuick);
       endBtn.toggleClass("brewin-chip-set", !!this.endDate);
       dueBtn.toggleClass("brewin-chip-set", !!this.due);
       const span = spanOf(this.scheduled, this.endDate);
@@ -348,15 +370,19 @@ export class CaptureModal extends Modal {
     // Quick schedule shortcuts
     const quick = contentEl.createDiv({ cls: "brewin-capture-quick" });
     const today = todayUTC();
-    const q = (label: string, d: Date | null) =>
-      quick.createEl("button", { text: label, cls: "brewin-chip-mini" }).addEventListener("click", () => {
+    const q = (label: string, d: Date | null) => {
+      const b = quick.createEl("button", { text: label, cls: "brewin-chip-mini" });
+      quickBtns.push([b, d ? formatISO(d) : null]);
+      b.addEventListener("click", () => {
         this.scheduled = d ? formatISO(d) : null;
         renderDates();
       });
+    };
     q("Today", today);
     q("Tomorrow", addDays(today, 1));
     q("Next week", addDays(today, 7));
     q("Unplanned", null);
+    renderDates();
 
     // ── Time block (optional) — turns the task into a block on the calendar ──
     const basicsA = contentEl.childElementCount;
@@ -626,7 +652,7 @@ export class CaptureModal extends Modal {
       endSel.value = this.repeatEnd;
       untilBtn.toggleClass("brewin-hidden", this.repeatEnd !== "on");
       countInput.toggleClass("brewin-hidden", this.repeatEnd !== "after");
-      untilBtn.setText(this.repeatUntil ? `📅 ${this.repeatUntil}` : "📅 Pick a date");
+      untilBtn.setText(this.repeatUntil ? shortDate(this.repeatUntil) : "Pick a date");
       untilBtn.toggleClass("brewin-chip-set", !!this.repeatUntil);
       countInput.value = String(this.repeatCount);
     };
@@ -707,7 +733,7 @@ export class CaptureModal extends Modal {
     const projectSetting = new Setting(contentEl).setName("Project");
     const projectBtn = projectSetting.controlEl.createEl("button", { cls: "brewin-chip" });
     const renderProject = () => {
-      projectBtn.setText(this.projectTitle ? `⚡ ${this.projectTitle}` : "No project");
+      projectBtn.setText(this.projectTitle ? this.projectTitle : "No project");
       projectBtn.toggleClass("brewin-chip-set", !!this.project);
     };
     renderProject();
@@ -961,7 +987,7 @@ export class CaptureModal extends Modal {
     const open = uses || CaptureModal.moreOpen;
     const paint = (on: boolean) => {
       more.toggleClass("brewin-collapsed", !on);
-      moreToggle.setText(on ? "Fewer options ▴" : "More options ▾ — time, priority, repeat, project, notes");
+      moreToggle.setText(on ? "Fewer options ▴" : "Time, priority, repeat, project, notes… ▾");
     };
     paint(open);
     moreToggle.addEventListener("click", () => {
@@ -1000,37 +1026,26 @@ export class CaptureModal extends Modal {
       });
     }
 
-    // Buttons
+    // Buttons: Focus and Save in reach; everything else that can be done to the task is under ⋯.
     const btns = contentEl.createDiv({ cls: "brewin-capture-buttons" });
-    if (this.existing) {
-      const del = btns.createEl("button", { text: "🗑", cls: "brewin-delete-btn" });
-      del.setAttr("aria-label", "Delete task");
-      del.addEventListener("click", () => this.deleteTask());
-    }
-    // An existing task's focus window, on top of this one: closing it comes back here.
     const existing = this.existing;
-    if (existing && CaptureModal.openFocus && featureOn(this.settings, "focus")) {
-      const focus = btns.createEl("button", { text: "⏱ Focus timer", cls: "brewin-capture-focus" });
-      focus.addEventListener("click", () => CaptureModal.openFocus?.(existing.path));
-    }
+    const extras: WindowExtra[] = [];
     // A repeating task's current time let go — not done, not missed — and on to its next date.
     if (existing?.recurrence && existing.status !== "done" && CaptureModal.skip) {
-      const skip = btns.createEl("button", { text: "⏭ Skip this time" });
-      skip.setAttr("aria-label", "Skip this time — on to its next date, not counted as missed");
-      skip.addEventListener("click", () => {
+      extras.push({ title: "Skip this time", icon: "skip-forward", run: () => {
         this.close();
         void CaptureModal.skip?.(existing);
-      });
+      } });
     }
-    btns.createEl("button", { text: "Cancel" }).addEventListener("click", () => this.close());
-    if (this.existing) {
-      btns.createEl("button", { text: "Open note" }).addEventListener("click", () => this.openNote());
+    if (existing) extras.push({ title: "Open note", icon: "file-text", run: () => this.openNote() });
+    if (this.templateLib) extras.push({ title: "Save as template", icon: "copy-plus", run: () => this.saveAsTemplate() });
+    if (existing) extras.push({ title: "Delete task…", icon: "trash", run: () => this.deleteTask() });
+    extrasButton(btns, "More for this task", extras);
+    // An existing task's focus window, on top of this one: closing it comes back here.
+    if (existing && CaptureModal.openFocus && featureOn(this.settings, "focus")) {
+      btns.createEl("button", { text: "Focus", cls: "brewin-capture-focus" }).addEventListener("click", () => CaptureModal.openFocus?.(existing.path));
     }
-    if (this.templateLib) {
-      const asTpl = btns.createEl("button", { text: "Save as template" });
-      asTpl.setAttr("aria-label", "Make a reusable template from these settings");
-      asTpl.addEventListener("click", () => this.saveAsTemplate());
-    }
+    btns.createEl("button", { text: "Cancel", cls: "brewin-capture-cancel" }).addEventListener("click", () => this.close());
     const saveBtn = btns.createEl("button", { text: this.existing ? "Save" : "Add task", cls: "mod-cta" });
     saveBtn.addEventListener("click", () => runAsync(async () => this.save()));
 

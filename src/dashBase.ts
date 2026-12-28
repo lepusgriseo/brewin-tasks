@@ -2,7 +2,7 @@
 // One layer of the dashboard view, split out of dashboardView.ts: a chain of abstract classes, each a
 // layer on the one before, ending in DashboardView. Members were moved as they were written.
 
-import { ItemView, WorkspaceLeaf } from "obsidian";
+import { ItemView, Platform, WorkspaceLeaf } from "obsidian";
 import { todayISO } from "./dates";
 import { ProjectTask } from "./projectTasks";
 import type { ChecklistItem } from "./checklist";
@@ -68,6 +68,8 @@ export abstract class DashBase extends ItemView {
 
   /** Selection mode: rows gain a tick box and the bulk bar appears. */
   protected selecting = false;
+  /** A phone keeps search shut behind its icon until it is asked for. */
+  protected searchOpen = false;
 
   /** Paths of selected tasks (survives re-render). */
   protected selected = new Set<string>();
@@ -139,6 +141,8 @@ export abstract class DashBase extends ItemView {
   /** How many finished days the Logbook shows; it grows by two weeks each time you ask for more. */
   protected logbookDays = 14;
 
+  protected abstract renderBurger(bar: HTMLElement): void;
+
   /** The 📆 Calendar view's calendar; it keeps its view, day and folded sections between redraws. */
   protected calendarPaneState: CalendarPane | null = null;
 
@@ -146,6 +150,7 @@ export abstract class DashBase extends ItemView {
   protected calendarPane(host: HTMLElement): CalendarPane {
     if (!this.calendarPaneState) this.calendarPaneState = new CalendarPane(this.plugin, host, () => this.leaf);
     else this.calendarPaneState.mount(host);
+    this.calendarPaneState.lead = Platform.isPhone ? (bar) => this.renderBurger(bar) : null;
     return this.calendarPaneState;
   }
 

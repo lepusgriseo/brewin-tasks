@@ -14,6 +14,7 @@ export class ConfirmModal extends Modal {
   }
 
   onOpen(): void {
+    this.modalEl.addClass("brewin-planner-window");
     const { contentEl } = this;
     contentEl.createEl("h3", { text: this.opts.title });
     contentEl.createEl("p", { text: this.opts.body });
@@ -43,6 +44,7 @@ export class InfoModal extends Modal {
   }
 
   onOpen(): void {
+    this.modalEl.addClass("brewin-planner-window");
     const { contentEl } = this;
     if (this.opts.cls) this.modalEl.addClass(this.opts.cls);
     contentEl.createEl("h3", { text: this.opts.title });

@@ -20,6 +20,7 @@ export class DeliveryModal extends Modal {
   }
 
   onOpen(): void {
+    this.modalEl.addClass("brewin-planner-window");
     const { contentEl } = this;
     this.modalEl.addClass("brewin-delivery-modal");
     const today = todayISO();

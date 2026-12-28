@@ -54,6 +54,7 @@ export class AttributeModal extends Modal {
   }
 
   onOpen(): void {
+    this.modalEl.addClass("brewin-planner-window");
     this.uses = this.scan();
     const { contentEl } = this;
     this.modalEl.addClass("brewin-attr-modal");

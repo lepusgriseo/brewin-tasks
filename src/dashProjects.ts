@@ -206,7 +206,7 @@ export abstract class DashProjects extends DashBoards {
       const dots = "●".repeat(Math.min(active, cap)) + "○".repeat(Math.max(0, cap - active));
       bar.createSpan({ cls: "brewin-proj-cap" + (active >= cap ? " is-full" : ""), text: `${dots} ${active} of ${cap} active`, attr: { title: `The cap: at most ${cap} projects active at once` } });
     }
-    const b = bar.createEl("button", { cls: "mod-cta brewin-proj-new", text: "＋ New project" });
+    const b = bar.createEl("button", { cls: "brewin-proj-new", text: "＋ New project" });
     b.addEventListener("click", () => this.newProject());
   }
 
@@ -325,7 +325,7 @@ export abstract class DashProjects extends DashBoards {
   protected renderProjectProgress(root: HTMLElement, p: MenuProject, today: string): void {
     const w = this.work(p.path);
     const prog = projectProgress(w);
-    const head = this.sectionHeader(root, "📈 Progress", prog.done);
+    const head = this.sectionHeader(root, "Progress", prog.done);
     const body = root.createDiv({ cls: "brewin-proj-section" });
     this.foldable(head, body, "proj-progress");
     if (!prog.total) {
@@ -364,7 +364,7 @@ export abstract class DashProjects extends DashBoards {
     const self = items.find((i) => i.path === p.path);
     if (!self) return;
     const t = projectTime(self, items);
-    const head = this.sectionHeader(root, "⏱ Time", 0);
+    const head = this.sectionHeader(root, "Time", 0);
     // Its count is the time logged, not a number of things.
     head.querySelector(".brewin-count")?.setText(t.actual ? hours(t.actual) : "0m");
     const body = root.createDiv({ cls: "brewin-proj-section brewin-proj-time" });
@@ -403,7 +403,7 @@ export abstract class DashProjects extends DashBoards {
   /** 🗒 Activity: the project's log, newest first, and a line of your own. */
   protected renderActivity(root: HTMLElement, p: MenuProject): void {
     const log = this.details.get(p.path)?.log ?? [];
-    const head = this.sectionHeader(root, "🗒 Activity", log.length);
+    const head = this.sectionHeader(root, "Activity", log.length);
     const body = root.createDiv({ cls: "brewin-proj-section brewin-proj-log" });
     this.foldable(head, body, "proj-activity");
     const add = body.createEl("button", { cls: "brewin-chip-mini brewin-proj-log-add", text: "＋ Add to the log" });
@@ -434,7 +434,7 @@ export abstract class DashProjects extends DashBoards {
   protected doneSection(root: HTMLElement): void {
     const done = this.doneProjects();
     if (!done.length) return;
-    const head = this.sectionHeader(root, "✓ Done", done.length);
+    const head = this.sectionHeader(root, "Done", done.length);
     const body = root.createDiv();
     // Folded until opened: the finished pile isn't what the view is for.
     if (!this.folded.has("proj-done-open")) this.folded.add("proj-done");
@@ -637,7 +637,7 @@ export abstract class DashProjects extends DashBoards {
     const pillars = new Map<string, typeof habits>();
     for (const h of habits) if (h.pillar) pillars.set(h.pillar, [...(pillars.get(h.pillar) ?? []), h]);
     if (pillars.size) {
-      this.sectionHeader(root, "🧭 Pillars", pillars.size);
+      this.sectionHeader(root, "Pillars", pillars.size);
       for (const [pillar, list] of [...pillars].sort((a, b) => a[0].localeCompare(b[0]))) {
         const card = root.createDiv({ cls: "brewin-goal" });
         card.createDiv({ cls: "brewin-goal-head" }).createSpan({ cls: "brewin-goal-name", text: pillar });
@@ -645,12 +645,12 @@ export abstract class DashProjects extends DashBoards {
       }
     }
     if (o.unlinked.length) {
-      this.sectionHeader(root, "⚡ Projects serving no goal", o.unlinked.length);
+      this.sectionHeader(root, "Projects serving no goal", o.unlinked.length);
       const body = root.createDiv({ cls: "brewin-goal-unlinked" });
       for (const p of o.unlinked) this.goalProjectRow(body, p, today);
     }
     if (o.other.length) {
-      this.sectionHeader(root, "💤 Parked or finished", o.other.length);
+      this.sectionHeader(root, "Parked or finished", o.other.length);
       const body = root.createDiv();
       for (const g of o.other) this.goalCard(body, g, today, true);
     }
@@ -876,13 +876,13 @@ export abstract class DashProjects extends DashBoards {
       return;
     }
     if (notes.length) {
-      this.sectionHeader(root, "📝 Tasks", notes.length);
+      this.sectionHeader(root, "Tasks", notes.length);
       const body = root.createDiv();
       // Not on the calendar yet: one tap starts the clock on it.
       notes.forEach((t) => this.taskRow(body, t, false, false, { quickFocus: !t.scheduled }));
     }
     if (lines.length) {
-      const head = this.sectionHeader(root, "📄 In the project note", lines.length);
+      const head = this.sectionHeader(root, "In the project note", lines.length);
       head.setAttr("title", "Checkbox lines in the note itself");
       const body = root.createDiv({ cls: "brewin-step-list" });
       lines.forEach((pt) => this.projectRow(body, src, pt, today));

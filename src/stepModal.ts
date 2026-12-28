@@ -3,6 +3,7 @@
 // own task asked for it: "inline tasks from project files … must be editable". A checkbox task from
 // any other note (noteTasks.ts) opens here too, as a task: #next only means something in a project.
 
+import { shortDate } from "./dashShared";
 import { App, Modal, Notice, Setting, TFile } from "obsidian";
 import { pickDate } from "./datePicker";
 import { isSubmitKey } from "./a11y";
@@ -35,6 +36,7 @@ export class StepModal extends Modal {
   }
 
   onOpen(): void {
+    this.modalEl.addClass("brewin-planner-window");
     const { contentEl } = this;
     this.modalEl.addClass("brewin-step-modal");
     contentEl.createEl("h3", { text: this.step.fromNote ? "Task in a note" : "Step" });
@@ -54,9 +56,9 @@ export class StepModal extends Modal {
     const sched = dates.createEl("button", { cls: "brewin-chip" });
     const due = dates.createEl("button", { cls: "brewin-chip" });
     const paint = () => {
-      sched.setText(this.scheduled ? `📅 ${this.scheduled}` : "📅 Schedule");
+      sched.setText(this.scheduled ? shortDate(this.scheduled) : "Pick a day");
       sched.toggleClass("brewin-chip-set", !!this.scheduled);
-      due.setText(this.due ? `🚩 ${this.due}` : "🚩 Due");
+      due.setText(this.due ? `Due ${shortDate(this.due)}` : "Due");
       due.toggleClass("brewin-chip-set", !!this.due);
     };
     paint();
@@ -87,7 +89,7 @@ export class StepModal extends Modal {
         return ok ? `Took “${plainText(this.step.text)}” out of ${this.step.projectName}.` : this.gone();
       });
     });
-    btns.createEl("button", { text: "Open in note" }).addEventListener("click", () => {
+    btns.createEl("button", { text: "Open note" }).addEventListener("click", () => {
       this.close();
       void this.openInNote();
     });

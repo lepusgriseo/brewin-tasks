@@ -1,4 +1,5 @@
 import { App, Modal, Notice, TFile } from "obsidian";
+import { shortDate } from "./dashShared";
 import { BrewinSettings } from "./settings";
 import { pickDate } from "./datePicker";
 import { createTrip } from "./tripStore";
@@ -26,6 +27,7 @@ export class TripCreateModal extends Modal {
   }
 
   onOpen(): void {
+    this.modalEl.addClass("brewin-planner-window");
     const { contentEl } = this;
     contentEl.createEl("h3", { text: "New trip" });
 
@@ -42,8 +44,8 @@ export class TripCreateModal extends Modal {
     const startBtn = dateRow.createEl("button", { cls: "brewin-chip brewin-chip-set" });
     const endBtn = dateRow.createEl("button", { cls: "brewin-chip brewin-chip-set" });
     const render = () => {
-      startBtn.setText(`📅 Starts ${this.start}`);
-      endBtn.setText(`📅 Ends ${this.end}`);
+      startBtn.setText(`Starts ${shortDate(this.start)}`);
+      endBtn.setText(`Ends ${shortDate(this.end)}`);
     };
     render();
 

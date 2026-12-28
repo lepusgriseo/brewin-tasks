@@ -20,6 +20,7 @@ export class ShutdownModal extends Modal {
   }
 
   onOpen(): void {
+    this.modalEl.addClass("brewin-planner-window");
     this.modalEl.addClass("brewin-plan-modal", "brewin-shutdown-modal");
     this.draw();
   }

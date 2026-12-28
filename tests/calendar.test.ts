@@ -124,3 +124,11 @@ test("the phone's three-day view starts on the anchor and steps by three", async
   assert.equal(visibleRange("3day", "2026-10-30", 1).to, "2026-11-01", "across a month end");
   assert.match(viewTitle("3day", "2026-10-12", 1), /Oct 12 – Oct 14, 2026/);
 });
+
+test("shortTitle fits a phone: one month named once, two when the days cross over", async () => {
+  const { shortTitle } = await import("../src/calendar");
+  assert.equal(shortTitle("3day", "2026-12-28", 1), "28–30 Dec");
+  assert.equal(shortTitle("3day", "2026-12-30", 1), "30 Dec–1 Jan");
+  assert.equal(shortTitle("day", "2026-12-28", 1), "Mon 28 Dec");
+  assert.equal(shortTitle("month", "2026-12-28", 1), "Dec 2026");
+});

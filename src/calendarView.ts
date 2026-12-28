@@ -1,6 +1,6 @@
 import { ItemView, Menu, Notice, Platform, Scope, setIcon, TFile, WorkspaceLeaf } from "obsidian";
 import { addDays, addMinutesHM, dayDelta, durationMinutes, formatHM, formatISO, isoWeekOf, minutesOfDay, monthMatrix, monthOf, nowMinutes, parseISO, shiftISO, shortDate, todayISO, weekDates, weekdayHeaders } from "./dates";
-import { blockRange, CalView, stepAnchor, timeBox, viewTitle, visibleRange } from "./calendar";
+import { blockRange, CalView, stepAnchor, timeBox, shortTitle, viewTitle, visibleRange } from "./calendar";
 import { slotProgress } from "./slots";
 import { completionRefusal } from "./status";
 import { featureOn } from "./settings";
@@ -103,6 +103,10 @@ export class CalendarPane {
    *  ("2026-09"). Absent = use the section's computed default. In-memory: survives `render()`
    *  and month navigation, resets when the pane is reopened (like `this.view`). */
   private sectionOpen = new Map<string, boolean>();
+  /** Put at the head of a phone's bar by whoever hosts this: the dashboard's ☰. */
+  lead: ((bar: HTMLElement) => void) | null = null;
+  /** What the last render counted as time tracked, for ⋯ on a phone. */
+  private trackedText = "";
   /** Phones only: whether the kinds/categories legend is showing. */
   private legendOpen = false;
   /**
@@ -301,12 +305,31 @@ export class CalendarPane {
     const bar = root.createDiv({ cls: "brewin-toolbar brewin-cal-toolbar" });
     const nav = bar.createDiv({ cls: "brewin-cal-nav" });
     const unit = this.view === "month" ? "month" : this.view === "week" ? "week" : this.view === "3day" ? "three days" : "day";
-    nav.createEl("button", { text: "‹", attr: { "aria-label": `Previous ${unit}`, "data-focus": "cal:prev" } }).addEventListener("click", () => this.step(-1));
-    nav.createEl("button", { text: "Today", attr: { "data-focus": "cal:today" } }).addEventListener("click", () => { this.anchor = todayISO(); void this.render(); });
-    nav.createEl("button", { text: "›", attr: { "aria-label": `Next ${unit}`, "data-focus": "cal:next" } }).addEventListener("click", () => this.step(1));
-    bar.createSpan({ cls: "brewin-cal-title", text: viewTitle(this.view, this.anchor, this.plugin.settings.firstDayOfWeek) });
-
+    const phone = Platform.isPhone;
     const right = bar.createDiv({ cls: "brewin-cal-right" });
+    const title = () => (phone ? nav : bar).createSpan({ cls: "brewin-cal-title", text: (phone ? shortTitle : viewTitle)(this.view, this.anchor, this.plugin.settings.firstDayOfWeek) });
+    const arrow = (dir: 1 | -1) => {
+      const b = nav.createEl("button", { cls: phone ? "clickable-icon brewin-bar-btn" : "", attr: { "aria-label": `${dir < 0 ? "Previous" : "Next"} ${unit}`, "data-focus": dir < 0 ? "cal:prev" : "cal:next" } });
+      setIcon(b, dir < 0 ? "chevron-left" : "chevron-right");
+      b.addEventListener("click", () => this.step(dir));
+    };
+    const todayBtn = (host: HTMLElement) =>
+      host.createEl("button", { text: "Today", cls: "brewin-cal-today", attr: { "data-focus": "cal:today" } }).addEventListener("click", () => { this.anchor = todayISO(); void this.render(); });
+    // A phone: ☰ dates ‹ › ⋯ ＋ on one row, Today and the views on the next. Desktop: ‹ Today › and the dates.
+    if (phone) {
+      this.lead?.(nav);
+      title();
+      arrow(-1);
+      arrow(1);
+      todayBtn(right);
+    } else {
+      arrow(-1);
+      todayBtn(nav);
+      arrow(1);
+      title();
+      bar.appendChild(right);
+    }
+
     const seg = right.createDiv({ cls: "brewin-cal-seg" });
     const views: [CalView, string][] = Platform.isPhone
       ? [["month", "Month"], ["3day", "3 days"], ["day", "Day"]]
@@ -316,38 +339,53 @@ export class CalendarPane {
       b.setAttr("aria-pressed", String(this.view === v));
       b.addEventListener("click", () => { this.view = v; void this.render(); });
     });
-    // Grid resolution — only meaningful where there's an hour grid to zoom.
-    if (this.view !== "month") {
-      const zoom = right.createEl("select", { cls: "brewin-zoom" });
-      zoom.setAttr("aria-label", "Time grid resolution");
-      ([60, 30, 15] as const).forEach((m) =>
-        zoom.createEl("option", { text: m === 60 ? "1 hour" : `${m} min`, value: String(m) })
-      );
-      zoom.value = String(this.slotMinutes);
-      zoom.addEventListener("change", () => runAsync(async () => {
-        this.plugin.settings.timeSlotMinutes = Number(zoom.value) as 60 | 30 | 15;
-        await this.plugin.saveSettings();
-        void this.render();
-      }));
-    }
-
-    // On a phone the colour legend took three rows before the calendar began; it folds behind a
-    // button there, and stays open on a desktop where there is room for it.
+    const setZoom = async (m: 60 | 30 | 15) => {
+      this.plugin.settings.timeSlotMinutes = m;
+      await this.plugin.saveSettings();
+      void this.render();
+    };
+    const zooms: [60 | 30 | 15, string][] = [[60, "1 hour"], [30, "30 min"], [15, "15 min"]];
     if (Platform.isPhone) {
-      const filter = right.createEl("button", { cls: "clickable-icon brewin-cal-filter" + (this.legendOpen ? " is-active" : ""), attr: { "data-focus": "cal:filter" } });
-      setIcon(filter, "filter");
-      filter.setAttr("aria-label", "Show or hide kinds and categories");
-      filter.setAttr("aria-expanded", String(this.legendOpen));
-      filter.addEventListener("click", () => {
-        this.legendOpen = !this.legendOpen;
-        void this.render();
+      // A phone's bar holds what's used every day; the rest is one tap away, so nothing runs off the edge.
+      const more = nav.createEl("button", { cls: "clickable-icon brewin-bar-btn brewin-cal-more", attr: { "data-focus": "cal:more", "aria-label": "Calendar options" } });
+      setIcon(more, "more-horizontal");
+      more.addEventListener("click", (e) => {
+        const menu = new Menu();
+        const s = this.plugin.settings;
+        if (this.view !== "month" && s.showPlanPanel && s.features?.planDay !== false) {
+          menu.addItem((i) => i.setTitle("Tasks to plan").setIcon("compass").setChecked(s.planPanelOpen).onClick(() => runAsync(async () => {
+            s.planPanelOpen = !s.planPanelOpen;
+            await this.plugin.saveSettings();
+            void this.render();
+          })));
+        }
+        if (s.showTimePanel) menu.addItem((i) => i.setTitle(`Time tracked: ${this.trackedText}`).setIcon("timer").onClick(() => void this.plugin.activateTime()));
+        menu.addItem((i) => i.setTitle("Show or hide kinds and categories").setIcon("filter").setChecked(this.legendOpen).onClick(() => {
+          this.legendOpen = !this.legendOpen;
+          void this.render();
+        }));
+        // Grid resolution: only meaningful where there's an hour grid to zoom.
+        if (this.view !== "month") {
+          menu.addSeparator();
+          for (const [m, label] of zooms) menu.addItem((i) => i.setTitle(`Hour grid: ${label}`).setIcon("clock").setChecked(this.slotMinutes === m).onClick(() => runAsync(() => setZoom(m))));
+        }
+        menu.showAtMouseEvent(e);
       });
+    } else {
+      if (this.view !== "month") {
+        const zoom = right.createEl("select", { cls: "brewin-zoom" });
+        zoom.setAttr("aria-label", "Time grid resolution");
+        zooms.forEach(([m, label]) => zoom.createEl("option", { text: label, value: String(m) }));
+        zoom.value = String(this.slotMinutes);
+        zoom.addEventListener("change", () => runAsync(() => setZoom(Number(zoom.value) as 60 | 30 | 15)));
+      }
+      const archiveBtn = right.createEl("button", { cls: "clickable-icon brewin-cal-archive" });
+      setIcon(archiveBtn, "archive");
+      archiveBtn.setAttr("aria-label", "Archive past events");
+      archiveBtn.addEventListener("click", () => this.plugin.archivePastEventsFlow());
     }
-    const archiveBtn = right.createEl("button", { text: "🗄", cls: "brewin-cal-archive" });
-    archiveBtn.setAttr("aria-label", "Archive past events");
-    archiveBtn.addEventListener("click", () => this.plugin.archivePastEventsFlow());
-    // "＋ Event" was cut off at the right edge of a phone; the icon alone always fits.
-    const add = right.createEl("button", { text: Platform.isPhone ? "＋" : "＋ Event", cls: "mod-cta brewin-cal-add" });
+    const add = (phone ? nav : right).createEl("button", { text: phone ? "" : "＋ Event", cls: `mod-cta brewin-cal-add${phone ? " brewin-bar-btn brewin-bar-add" : ""}` });
+    if (phone) setIcon(add, "plus");
     add.setAttr("aria-label", "New event");
     add.addEventListener("click", () => this.newEvent(this.anchor));
   }
@@ -384,13 +422,15 @@ export class CalendarPane {
     const today = todayISO();
     const end = to > today ? today : to;
     const minutes = from > end ? 0 : grandTotalMinutes(timeTotals(this.plugin, this.plugin.trackables(), from, end, to > today).totals);
+    this.trackedText = minutes ? formatDuration(minutes) : "nothing yet";
+    if (Platform.isPhone) return; // under ⋯ there
 
     const wrap = root.createDiv({ cls: "brewin-time-panel" });
     const head = wrap.createDiv({ cls: "brewin-time-panel-head" });
     pressable(head, { label: "Open the time report" });
     head.setAttr("data-focus", "cal:timepanel");
-    head.createSpan({ text: "⏱ Time tracked" });
-    head.createSpan({ cls: "brewin-count", text: minutes ? formatDuration(minutes) : "nothing yet" });
+    head.createSpan({ text: "Time tracked" });
+    head.createSpan({ cls: "brewin-count", text: this.trackedText });
     head.createSpan({ cls: "brewin-time-panel-open", text: "Open the report ↗", attr: { "aria-hidden": "true" } });
     head.addEventListener("click", () => void this.plugin.activateTime());
   }
@@ -427,7 +467,7 @@ export class CalendarPane {
 
     this.renderTasksPanel(root, {
       open: s.monthTasksOpen,
-      openLabel: "🗓 This month",
+      openLabel: "This month",
       name: "this month's tasks",
       toggle: () => runAsync(async () => {
         s.monthTasksOpen = !s.monthTasksOpen;
@@ -456,7 +496,7 @@ export class CalendarPane {
 
     this.renderTasksPanel(root, {
       open: s.weekTasksOpen,
-      openLabel: "🗓 This week",
+      openLabel: "This week",
       name: "this week's tasks",
       toggle: () => runAsync(async () => {
         s.weekTasksOpen = !s.weekTasksOpen;
@@ -503,7 +543,7 @@ export class CalendarPane {
     const topPaths = new Set(plan.top.map((t) => t.path));
     const base = { start: null, end: null, isCurrent: false, fallbackDate: day, emptyText: "" };
     const sections: TaskPanelSection[] = [
-      { ...base, key: `plan-top:${day}`, kind: "none", label: `⭐ Top ${TOP_LIMIT}`, tasks: untimed(plan.top.filter((t) => t.status !== "done")), defaultOpen: true, addPlaceholder: "", emptyText: day === today ? "None starred — Plan my day, or ⋯ → Top 3." : "None starred." },
+      { ...base, key: `plan-top:${day}`, kind: "none", label: `Top ${TOP_LIMIT}`, tasks: untimed(plan.top.filter((t) => t.status !== "done")), defaultOpen: true, addPlaceholder: "", emptyText: day === today ? "None starred — Plan my day, or ⋯ → Top 3." : "None starred." },
       {
         ...base,
         key: `plan-day:${day}`,
@@ -574,7 +614,7 @@ export class CalendarPane {
     );
     this.renderTasksPanel(root, {
       open: s.planPanelOpen,
-      openLabel: "🧭 To plan",
+      openLabel: "To plan",
       name: "the tasks to plan",
       cls: "brewin-plan-panel",
       toggle: () => runAsync(async () => {
@@ -624,6 +664,8 @@ export class CalendarPane {
     }
   ): void {
     const { open } = cfg;
+    // Shut, a phone's To plan is only its entry under ⋯.
+    if (!open && Platform.isPhone && !cfg.fallbackBucket) return;
     const openCount = cfg.sections.reduce(
       (n, sec) => n + sec.tasks.filter((t) => t.status !== "done").length,
       0
@@ -638,7 +680,7 @@ export class CalendarPane {
     // off a phone screen, so it folds to a thin strip that still shows the open count.
     const head = wrap.createDiv({ cls: "brewin-caltasks-head" });
     head.createSpan({ cls: "brewin-expander", text: open ? "▾" : "▸" });
-    head.createSpan({ cls: "brewin-caltasks-head-label", text: open ? cfg.openLabel : "🗓" });
+    head.createSpan({ cls: "brewin-caltasks-head-label", text: open || Platform.isPhone ? cfg.openLabel : "🗓" });
     if (openCount) head.createSpan({ cls: "brewin-count", text: String(openCount) });
     head.setAttr("role", "button");
     head.setAttr("tabindex", "0");

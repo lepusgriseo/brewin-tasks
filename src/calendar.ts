@@ -90,6 +90,19 @@ export function dayMarks(
 }
 
 /** Human title for the current view (e.g. "July 2026", "Jul 20–26, 2026", "Fri 24 Jul 2026"). */
+/** The same title in a phone's width: "28–30 Dec", "30 Dec–1 Jan", "Mon 28 Dec", "Dec 2026". */
+export function shortTitle(view: CalView, anchorISO: string, weekStart: number): string {
+  const d = parseISO(anchorISO)!;
+  const month = (x: Date) => x.toLocaleString("default", { month: "short", timeZone: "UTC" });
+  if (view === "month") return `${month(d)} ${d.getUTCFullYear()}`;
+  if (view === "day") return `${d.toLocaleString("default", { weekday: "short", timeZone: "UTC" })} ${d.getUTCDate()} ${month(d)}`;
+  const days = view === "3day" ? [d, addDays(d, 2)] : weekDates(d, weekStart);
+  const a = days[0];
+  const b = days[days.length - 1];
+  const from = month(a) === month(b) ? String(a.getUTCDate()) : `${a.getUTCDate()} ${month(a)}`;
+  return `${from}–${b.getUTCDate()} ${month(b)}`;
+}
+
 export function viewTitle(view: CalView, anchorISO: string, weekStart: number): string {
   const d = parseISO(anchorISO)!;
   const mLong = d.toLocaleString("default", { month: "long", timeZone: "UTC" });

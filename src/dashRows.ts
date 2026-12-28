@@ -3,7 +3,7 @@
 // layer on the one before, ending in DashboardView. Members were moved as they were written.
 
 import { isLate, isOpen as deliveryOpen, STAGE_LABEL } from "./delivery";
-import { Menu, Notice, TFile } from "obsidian";
+import { Menu, Notice, Platform, setIcon, TFile } from "obsidian";
 import { relativeDay } from "./status";
 import { todayISO } from "./dates";
 import { pickDate } from "./datePicker";
@@ -342,8 +342,7 @@ export abstract class DashRows extends DashBase {
     }
 
     const pri = PRIORITY_ICON[task.priority];
-    if (pri) titleLine.createSpan({ text: pri + " " });
-    if (task.recurrence) titleLine.createSpan({ cls: "brewin-recur", text: "🔁 " });
+    if (pri) setIcon(titleLine.createSpan({ cls: `brewin-pri is-${task.priority}`, attr: { role: "img", "aria-label": `${task.priority} priority` } }), task.priority === "high" ? "chevrons-up" : "chevron-down");
     // Its name is the title — every row used to be announced as "Edit task".
     const link = pressable(titleLine.createSpan({ cls: "brewin-task-link", text: task.title }));
     link.setAttr("aria-haspopup", "dialog");
@@ -383,7 +382,7 @@ export abstract class DashRows extends DashBase {
     }
 
     const meta = main.createDiv({ cls: "brewin-task-meta" });
-    if (isTop(task, today) && task.status !== "done") meta.createSpan({ cls: "brewin-meta-top", text: "⭐", attr: { "aria-label": "One of today's top three", title: "One of today's top three" } });
+    if (isTop(task, today) && task.status !== "done") meta.createSpan({ cls: "brewin-meta-top", text: "top 3", attr: { "aria-label": "One of today's top three", title: "One of today's top three" } });
     // The checklist in its note — tap to tick its items here, beneath the row.
     const cl = task.checklist;
     if (cl) {
@@ -404,13 +403,14 @@ export abstract class DashRows extends DashBase {
     // Planned and due the same day: the deadline says it once, rather than the same date twice.
     if (task.scheduled && !(task.due === task.scheduled && !task.startTime)) {
       const time = task.startTime ? ` ${task.startTime}${task.endTime ? `–${task.endTime}` : ""}` : "";
-      const s = meta.createSpan({ cls: "brewin-meta-sched", text: `📅 ${relativeDay(task.scheduled, today)}${time}` });
+      const s = meta.createSpan({ cls: "brewin-meta-sched" + (task.scheduled < today && task.status !== "done" ? " is-late" : ""), text: `${relativeDay(task.scheduled, today)}${time}` });
       s.setAttr("title", task.scheduled);
     }
     if (task.due) {
-      const d = meta.createSpan({ cls: "brewin-meta-due", text: `🚩 ${task.due < today ? relativeDay(task.due, today) : `due ${relativeDay(task.due, today)}`}` });
+      const d = meta.createSpan({ cls: "brewin-meta-due" + (task.due < today && task.status !== "done" ? " is-late" : ""), text: `due ${relativeDay(task.due, today)}` });
       d.setAttr("title", `Due ${task.due}`);
     }
+    if (task.recurrence) setIcon(meta.createSpan({ cls: "brewin-recur", attr: { role: "img", "aria-label": "Repeats" } }), "repeat");
     // The task's own status, when it has one — tap to see everything else that has it.
     const flag = task.flag;
     if (flag) {
@@ -446,12 +446,12 @@ export abstract class DashRows extends DashBase {
         if (value) this.go({ view: "all", project: null, attr: { key: a.key, value } });
       });
     }
-    task.contexts.forEach((c) => meta.createSpan({ cls: "brewin-meta-ctx", text: `@${c}` }));
+    task.contexts.forEach((c) => meta.createSpan({ cls: "brewin-meta-ctx", text: c }));
     // The project it belongs to — tap to see the rest of that project. Not repeated on the project's own page.
     if (task.projectPath && task.projectPath !== this.project) {
       const path = task.projectPath;
       const projectName = path.split("/").pop()?.replace(/\.md$/, "") ?? path;
-      const chip = pressable(meta.createSpan({ cls: "brewin-meta-project", text: `⚡ ${projectName}` }), { label: `Project ${projectName} — show it` });
+      const chip = pressable(meta.createSpan({ cls: "brewin-meta-project", text: projectName }), { label: `Project ${projectName} — show it` });
       chip.addEventListener("click", (e) => {
         e.stopPropagation();
         if (this.projects.some((p) => p.path === path)) this.go({ project: path });
@@ -473,9 +473,9 @@ export abstract class DashRows extends DashBase {
     if (!isDone) {
       const actions = row.createDiv({ cls: "brewin-task-actions" });
       if (opts.quickFocus && featureOn(this.plugin.settings, "focus")) this.quickFocusButton(actions, task);
-      this.iconBtn(actions, "✏️", `Edit “${task.title}”`, () => this.editTask(task), `edit:${task.path}`);
+      this.iconBtn(actions, "pencil", `Edit “${task.title}”`, () => this.editTask(task), `edit:${task.path}`);
       if (!late) {
-        this.iconBtn(actions, "📅", `Reschedule “${task.title}”`, () => runAsync(async () => {
+        this.iconBtn(actions, "calendar", `Reschedule “${task.title}”`, () => runAsync(async () => {
           const r = await pickDate(this.app, task.scheduled, this.plugin.settings.firstDayOfWeek, {
             selectedLabel: "Scheduled",
             relatedISO: task.due,
@@ -484,10 +484,11 @@ export abstract class DashRows extends DashBase {
           if (r !== undefined) await this.change(r ? `“${task.title}” → ${shortDate(r)}` : `“${task.title}” has no date now`, () => this.plugin.store.setScheduled(task, r));
         }));
       }
-      if (featureOn(this.plugin.settings, "focus")) this.iconBtn(actions, "⏱️", this.plugin.timer.isRunning(task.path) ? "Focus timer (timing)" : "Focus timer", () => this.plugin.openFocus(task.path, this.leaf), `focus:${task.path}`);
-      this.iconBtn(actions, "⋯", `More for “${task.title}”`, (ev) => this.rowMenu(ev, task), `more:${task.path}`);
+      if (featureOn(this.plugin.settings, "focus")) this.iconBtn(actions, "timer", this.plugin.timer.isRunning(task.path) ? "Focus timer (timing)" : "Focus timer", () => this.plugin.openFocus(task.path, this.leaf), `focus:${task.path}`);
+      this.iconBtn(actions, "more-horizontal", `More for “${task.title}”`, (ev) => this.rowMenu(ev, task), `more:${task.path}`);
     }
-    if (late) {
+    // On a phone the days are the first thing under ⋯ instead, so the title keeps the row.
+    if (late && !Platform.isPhone) {
       const move = row.createEl("button", { text: "Move ▾", cls: "brewin-move-btn", attr: { "data-focus": `move:${task.path}` } });
       move.setAttr("aria-label", `Move “${task.title}” to another day`);
       move.addEventListener("click", (e) => {
@@ -749,6 +750,12 @@ export abstract class DashRows extends DashBase {
 
   protected rowMenu(ev: MouseEvent, task: Task): void {
     const menu = new Menu();
+    if (Platform.isPhone && task.status !== "done" && task.status !== "someday") {
+      const now = todayISO();
+      if (task.scheduled !== now) menu.addItem((i) => i.setTitle("Move to today").setIcon("calendar-check").onClick(() => void this.change(`“${task.title}” → ${shortDate(now)}`, () => this.plugin.store.setScheduled(task, now))));
+      this.plugin.addPostponeItems(menu, task, () => runAsync(async () => this.render()));
+      menu.addSeparator();
+    }
     menu.addItem((i) => i.setTitle("Edit task…").setIcon("pencil").onClick(() => this.editTask(task)));
     if (featureOn(this.plugin.settings, "focus")) menu.addItem((i) => i.setTitle("Focus timer…").setIcon("timer").onClick(() => this.plugin.openFocus(task.path, this.leaf)));
     if (task.status !== "done") {
@@ -773,7 +780,7 @@ export abstract class DashRows extends DashBase {
       });
       if (r !== undefined) await this.change(r ? `“${task.title}” due ${shortDate(r)}` : `“${task.title}”: due date cleared`, () => this.plugin.store.setDue(task, r));
     }));
-    this.plugin.addPostponeItems(menu, task, () => runAsync(async () => this.render()));
+    if (!Platform.isPhone) this.plugin.addPostponeItems(menu, task, () => runAsync(async () => this.render()));
     const t = `“${task.title}”`;
     if (task.status === "hold") {
       menu.addItem((i) => i.setTitle("Un-hold").setIcon("play").onClick(() => void this.change(`${t} is off hold`, () => this.plugin.store.setStatus(task, "todo"))));
@@ -880,7 +887,7 @@ export abstract class DashRows extends DashBase {
     const meta = main.createDiv({ cls: "brewin-task-meta" });
     // The note a checkbox task lives in — tap to open it at the line.
     if (pt.fromNote && showNote) {
-      const chip = pressable(meta.createSpan({ cls: "brewin-meta-note", text: `🗒 ${pt.projectName}` }), { label: `Open ${pt.projectName} at this line` });
+      const chip = pressable(meta.createSpan({ cls: "brewin-meta-note", text: pt.projectName }), { label: `Open ${pt.projectName} at this line` });
       chip.addEventListener("click", (e) => {
         e.stopPropagation();
         const file = this.app.vault.getAbstractFileByPath(pt.projectPath);
@@ -888,10 +895,10 @@ export abstract class DashRows extends DashBase {
       });
     }
     // Dates said the way task rows say them, with the exact date a long-press away.
-    if (pt.scheduled) meta.createSpan({ cls: "brewin-meta-sched", text: `📅 ${relativeDay(pt.scheduled, today)}`, attr: { title: pt.scheduled } });
+    if (pt.scheduled) meta.createSpan({ cls: "brewin-meta-sched", text: relativeDay(pt.scheduled, today), attr: { title: pt.scheduled } });
     if (pt.due) {
       const overdue = pt.due < today;
-      meta.createSpan({ cls: overdue ? "brewin-meta-overdue" : "brewin-meta-due", text: `🚩 ${overdue ? relativeDay(pt.due, today) : `due ${relativeDay(pt.due, today)}`}`, attr: { title: `Due ${pt.due}` } });
+      meta.createSpan({ cls: overdue ? "brewin-meta-overdue" : "brewin-meta-due", text: `due ${relativeDay(pt.due, today)}`, attr: { title: `Due ${pt.due}` } });
     }
     const actions = row.createDiv({ cls: "brewin-task-actions" });
     // On the project's own page, a step of its note can be made the next action in one tap.
@@ -899,7 +906,7 @@ export abstract class DashRows extends DashBase {
       this.quickNextButton(actions, pt);
       actions.toggleClass("has-next", pt.isNext); // the current next action's button stays in view
     }
-    this.iconBtn(actions, "📅", "Schedule", () => runAsync(async () => {
+    this.iconBtn(actions, "calendar", "Schedule", () => runAsync(async () => {
       const r = await pickDate(this.app, pt.scheduled, this.plugin.settings.firstDayOfWeek, {
         selectedLabel: "Scheduled",
         relatedISO: pt.due,
@@ -970,7 +977,8 @@ export abstract class DashRows extends DashBase {
   }
 
   protected iconBtn(parent: HTMLElement, icon: string, tip: string, onClick: (ev: MouseEvent) => void, focusKey?: string): void {
-    const b = parent.createEl("button", { cls: "brewin-icon-btn", text: icon });
+    const b = parent.createEl("button", { cls: "clickable-icon brewin-icon-btn" });
+    setIcon(b, icon);
     b.setAttr("aria-label", tip);
     if (focusKey) b.setAttr("data-focus", focusKey);
     b.addEventListener("click", (ev) => onClick(ev));

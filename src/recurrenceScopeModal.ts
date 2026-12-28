@@ -20,6 +20,7 @@ export class RecurrenceScopeModal extends Modal {
   }
 
   onOpen(): void {
+    this.modalEl.addClass("brewin-planner-window");
     const { contentEl } = this;
     contentEl.createEl("h3", { text: this.opts.title ?? "Edit recurring event" });
     contentEl.createEl("p", { cls: "brewin-capture-hint", text: this.opts.prompt ?? "Apply your changes to…" });
