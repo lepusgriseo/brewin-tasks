@@ -1381,7 +1381,7 @@ export class DashboardView extends DashMenuPane {
   /** Attention: a broken promise and a slipped plan are different problems. */
   protected renderAttention(root: HTMLElement, tasks: Task[], today: string, notes: ProjectTask[]): void {
     const g = attentionTasks(tasks, today);
-    const notesPast = notes.filter((pt) => (pt.scheduled !== null && pt.scheduled < today) || (pt.due !== null && pt.due < today));
+    const notesPast = notes.filter((pt) => (pt.scheduled !== null && (pt.endDate ?? pt.scheduled) < today) || (pt.due !== null && pt.due < today));
     const late = [...g.overdue, ...g.slipped];
     if (!late.length && !g.onhold.length && !notesPast.length) {
       root.createDiv({ cls: "brewin-empty", text: "Nothing late or parked." });

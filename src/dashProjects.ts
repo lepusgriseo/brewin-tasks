@@ -3,12 +3,12 @@
 // layer on the one before, ending in DashboardView. Members were moved as they were written.
 
 import type { HabitLinkRow } from "./main";
-import { Menu, Platform, setIcon } from "obsidian";
+import { GanttSection, renderGantt } from "./ganttView";
+import { Menu, setIcon } from "obsidian";
 import { pickDate } from "./datePicker";
 import { ProjectTask, ProjectTaskSource } from "./projectTasks";
 import type { ChecklistItem } from "./checklist";
 import type { GoalProgress, GoalProject } from "./goals";
-import { buildTimeline } from "./timeline";
 import { Milestone, readMilestones } from "./milestones";
 import { cumulativeByWeek, projectTime } from "./tracking";
 import { renderPlanBars } from "./timeBars";
@@ -131,7 +131,7 @@ export abstract class DashProjects extends DashBoards {
     if (!groups.length) root.createDiv({ cls: "brewin-empty", text: "No active projects." });
 
     if (groups.length && this.layout() === "timeline") {
-      this.renderTimeline(root, tasks, today);
+      this.renderTimeline(root, tasks);
       return;
     }
     {
@@ -781,71 +781,28 @@ export abstract class DashProjects extends DashBoards {
   }
 
   /** A project's open task notes, soonest first. */
-  /** Projects as a timeline: bars from start to deadline, dated work as marks, a line for today. */
-  protected renderTimeline(root: HTMLElement, tasks: Task[], today: string): void {
+  /** Active and waiting projects on one Gantt chart, each folded to a line until opened. */
+  protected renderTimeline(root: HTMLElement, tasks: Task[]): void {
     const live = this.projects.filter((p) => p.info.status === "active" || p.info.status === "waiting");
-    const tl = buildTimeline(
-      live.map((p) => ({
-        path: p.path,
-        name: p.name,
-        status: p.info.status,
-        started: p.info.started,
-        due: p.info.due,
-        items: [
-          ...p.inline.filter((s) => s.scheduled || s.due).map((s) => ({ key: `step:${s.line}`, label: plainText(s.text) || "(untitled step)", date: (s.scheduled ?? s.due)!, kind: "step" as const })),
-          ...this.projectNotes(tasks, p.path)
-            .filter((t) => t.scheduled || t.due)
-            .map((t) => ({ key: `task:${t.path}`, label: t.title, date: (t.scheduled ?? t.due)!, end: t.endDate, kind: "task" as const })),
-          ...(this.details.get(p.path)?.milestones ?? []).map((m, i) => ({ key: `milestone:${i}`, label: `◆ ${m.label}`, date: m.date, kind: "milestone" as const })),
-        ],
-      })),
-      today
+    this.gantt(root, live.map((p) => this.ganttSection(p, this.projectNotes(tasks, p.path), p.inline, [])), true);
+  }
+
+  private ganttSection(p: MenuProject, tasks: Task[], steps: ProjectTask[], doneTasks: Task[]): GanttSection {
+    return { path: p.path, name: p.name, tasks, steps, doneTasks, milestones: this.details.get(p.path)?.milestones ?? [], started: p.info.started, due: p.info.due };
+  }
+
+  private gantt(root: HTMLElement, sections: GanttSection[], overview: boolean): void {
+    const chart = root.createDiv();
+    runAsync(() =>
+      renderGantt(chart, {
+        plugin: this.plugin,
+        sections,
+        overview,
+        openTask: (t) => this.editTask(t),
+        openProject: (path) => this.go({ project: path }),
+        redraw: () => void this.render(),
+      })
     );
-    const dayPx = Platform.isPhone ? 5 : 8;
-    const wrap = root.createDiv({ cls: "brewin-tl" });
-    const grid = wrap.createDiv({ cls: "brewin-tl-grid" });
-    grid.style.setProperty("--tl-width", `${tl.days * dayPx}px`);
-    const head = grid.createDiv({ cls: "brewin-tl-row brewin-tl-head" });
-    // The range can run past a year, so it is said with years: "Apr 2026 – Jul 2027".
-    const monthYear = (iso: string) => `${new Date(`${iso}T00:00:00Z`).toLocaleString("en-GB", { month: "short", timeZone: "UTC" })} ${iso.slice(0, 4)}`;
-    head.createDiv({ cls: "brewin-tl-name", text: `${monthYear(tl.from)} – ${monthYear(tl.to)}` });
-    const scale = head.createDiv({ cls: "brewin-tl-track" });
-    for (const m of tl.months) scale.createDiv({ cls: "brewin-tl-month", text: m.label }).style.left = `${m.at * dayPx}px`;
-    for (const row of tl.rows) {
-      const r = grid.createDiv({ cls: "brewin-tl-row" });
-      const name = pressable(r.createDiv({ cls: "brewin-tl-name brewin-task-link", text: row.name }), { label: `${row.name} — show the project` });
-      name.addEventListener("click", () => this.go({ project: row.path }));
-      const track = r.createDiv({ cls: "brewin-tl-track" });
-      track.createDiv({ cls: "brewin-tl-today" }).style.left = `${tl.today * dayPx + dayPx / 2}px`;
-      if (row.bar) {
-        const b = track.createDiv({
-          cls: `brewin-tl-bar is-${row.status ?? "none"}` + (row.bar.openStart ? " open-start" : "") + (row.bar.openEnd ? " open-end" : "") + (row.bar.overdue ? " is-overdue" : ""),
-        });
-        b.style.left = `${row.bar.from * dayPx}px`;
-        b.style.width = `${(row.bar.to - row.bar.from + 1) * dayPx}px`;
-        const p = live.find((x) => x.path === row.path)!;
-        b.setAttr("title", `${p.info.started ? `Started ${shortDate(p.info.started)}` : "No start date"} · ${p.info.due ? `deadline ${shortDate(p.info.due)}` : "no deadline"}`);
-      }
-      for (const m of row.marks) {
-        const el = pressable(track.createDiv({ cls: `brewin-tl-mark is-${m.kind}` + (m.to > m.at ? " is-span" : "") + (m.overdue ? " is-overdue" : "") }), {
-          label: `${m.label}, ${shortDate(m.date)}${m.overdue ? ", overdue" : ""}`,
-        });
-        el.style.left = `${m.at * dayPx + (m.to > m.at ? 0 : dayPx / 2)}px`;
-        if (m.to > m.at) el.style.width = `${(m.to - m.at + 1) * dayPx}px`;
-        el.setAttr("title", `${m.label} · ${shortDate(m.date)}`);
-        el.addEventListener("click", () => {
-          if (m.key.startsWith("milestone:")) this.go({ project: row.path });
-          else if (m.key.startsWith("step:")) void this.plugin.openStepAt(row.path, Number(m.key.slice(5)), () => runAsync(async () => this.render()));
-          else {
-            const t = this.plugin.store.getByPath(m.key.slice(5));
-            if (t) this.editTask(t);
-          }
-        });
-      }
-    }
-    if (!tl.rows.length) root.createDiv({ cls: "brewin-empty", text: "No active or waiting projects." });
-    // Opened on today, with a little of what came before.
-    window.requestAnimationFrame(() => (wrap.scrollLeft = Math.max(0, tl.today * dayPx - wrap.clientWidth / 3)));
   }
 
   protected projectNotes(tasks: Task[], path: string): Task[] {
@@ -865,6 +822,25 @@ export abstract class DashProjects extends DashBoards {
     const notes = this.projectNotes(tasks, p.path);
     // Checkbox lines carry no contexts, so narrowing to a context leaves only the task notes.
     const lines = this.contextFilter ? [] : this.narrowSteps(p.inline, parseQuery(this.query, this.plugin.settings.attributes.map((a) => a.key)));
+
+    const gantt = this.plugin.settings.layouts.project === "gantt";
+    const view = root.createDiv({ cls: "brewin-gantt-switch" });
+    for (const [value, label] of [["list", "List"], ["gantt", "Gantt"]] as const) {
+      const on = (value === "gantt") === gantt;
+      const b = view.createEl("button", { cls: "brewin-chip" + (on ? " brewin-chip-set" : ""), text: label, attr: { "aria-pressed": String(on), "data-focus": `projectview:${value}` } });
+      b.addEventListener("click", () => runAsync(async () => {
+        this.plugin.settings.layouts.project = value;
+        await this.plugin.saveSettings();
+        void this.render();
+      }));
+    }
+    if (gantt) {
+      const narrowed = !!this.query.trim() || !!this.contextFilter;
+      const done = narrowed ? [] : this.plugin.store.getTasks().filter((t) => t.projectPath === p.path && t.status === "done");
+      this.gantt(root, [this.ganttSection(p, notes, lines, done)], false);
+      this.renderActivity(root, p);
+      return;
+    }
 
     if (!notes.length && !lines.length) {
       const narrowed = !!this.query.trim() || !!this.contextFilter;

@@ -19,6 +19,8 @@ export interface StepModalOptions {
   act: (fn: () => Promise<string | null>) => Promise<void>;
   /** After anything was changed — redraw. */
   onChange: () => void;
+  /** Open the Schedule window on the step, as its line reads now. */
+  schedule?: () => void;
 }
 
 export class StepModal extends Modal {
@@ -62,6 +64,15 @@ export class StepModal extends Modal {
       due.toggleClass("brewin-chip-set", !!this.due);
     };
     paint();
+    const open = this.o.schedule;
+    if (open) {
+      const { startTime, endTime } = this.step;
+      const time = dates.createEl("button", { cls: "brewin-chip" + (startTime ? " brewin-chip-set" : ""), text: startTime ? (endTime ? `${startTime}–${endTime}` : startTime) : "Add a time" });
+      time.addEventListener("click", () => runAsync(async () => {
+        // What's been typed or picked here is saved first, so the Schedule window reads the line as it is.
+        if (await this.save()) open();
+      }));
+    }
     sched.addEventListener("click", () => runAsync(async () => {
       const r = await pickDate(this.app, this.scheduled, this.o.firstDayOfWeek, { selectedLabel: "Scheduled", relatedISO: this.due, relatedLabel: "Due" });
       if (r !== undefined) this.scheduled = r;
@@ -105,19 +116,23 @@ export class StepModal extends Modal {
   }
 
   /** Only what changed is written; nothing at all when nothing did. */
-  private async save(): Promise<void> {
+  private async save(): Promise<boolean> {
     const ch: InlineChanges = {};
     const words = this.text.trim();
-    if (!words) return void new Notice(`A ${this.step.fromNote ? "task" : "step"} needs some words — or delete it.`);
+    if (!words) {
+      new Notice(`A ${this.step.fromNote ? "task" : "step"} needs some words — or delete it.`);
+      return false;
+    }
     if (words !== this.step.text) ch.text = words;
     if (this.scheduled !== this.step.scheduled) ch.scheduled = this.scheduled;
     if (this.due !== this.step.due) ch.due = this.due;
     if (this.next !== this.step.isNext) ch.next = this.next;
     this.close();
-    if (!Object.keys(ch).length) return;
+    if (!Object.keys(ch).length) return true;
     const ok = await this.o.source.edit(this.step, ch);
     if (!ok) new Notice(this.gone());
     this.o.onChange();
+    return ok;
   }
 
   private gone(): string {

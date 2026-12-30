@@ -209,7 +209,9 @@ export interface BrewinSettings {
   // ── 1.60: a board for every view ────────────────────────────────────────────
   /** List or board, per view (`today`, `week`, `inbox`, `attention`, `all`, `projects`). */
   /** Each view's list or board — and for Projects, a timeline. */
-  layouts: Record<string, "list" | "board" | "timeline" | "overview">;
+  layouts: Record<string, "list" | "board" | "timeline" | "overview" | "gantt">;
+  /** How far the project Gantt chart is zoomed. */
+  ganttZoom: "day" | "week" | "month";
   /** What a view's board columns are (`BoardField`), per view. */
   boardBy: Record<string, string>;
   /** Today's ✅ Completed section is open. */
@@ -336,6 +338,7 @@ export const DEFAULT_SETTINGS: BrewinSettings = {
   projectsInOwnTab: true,
   features: { projects: true, goals: true, birthdays: true, focus: true, planDay: true, noteTasks: true, deliveries: true },
   layouts: {},
+  ganttZoom: "week",
   boardBy: {},
   todayDoneOpen: false,
   startHereHidden: false,

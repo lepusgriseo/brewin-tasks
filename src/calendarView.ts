@@ -1,3 +1,5 @@
+import { plainText } from "./projects";
+import { openSchedulePicker, type Schedulable } from "./scheduleModal";
 import { ItemView, Menu, Notice, Platform, Scope, setIcon, TFile, WorkspaceLeaf } from "obsidian";
 import { addDays, addMinutesHM, dayDelta, durationMinutes, formatHM, formatISO, isoWeekOf, minutesOfDay, monthMatrix, monthOf, nowMinutes, parseISO, shiftISO, shortDate, todayISO, weekDates, weekdayHeaders } from "./dates";
 import { blockRange, CalView, stepAnchor, timeBox, shortTitle, viewTitle, visibleRange } from "./calendar";
@@ -5,10 +7,10 @@ import { slotProgress } from "./slots";
 import { completionRefusal } from "./status";
 import { featureOn } from "./settings";
 import { dayPlan, projectToPlan, TOP_LIMIT } from "./planDay";
-import { ProjectTaskSource } from "./projectTasks";
+import { ProjectTaskSource, type ProjectTask } from "./projectTasks";
 import { attachLongPressDrag, attachLongPressTap, hapticTick } from "./dragHandle";
 import { isSubmitKey, pressable, restoreFocus, saveFocus } from "./a11y";
-import { groupItemsByDay } from "./calendarItem";
+import { groupItemsByDay, stepDrop } from "./calendarItem";
 import { allDaySpans, BarSegment, laneCount, packOverlaps, segmentsForWeek, taskSpans } from "./calendarLayout";
 import { EventModal } from "./eventModal";
 import type { DropIntent } from "./eventStore";
@@ -66,6 +68,8 @@ type PanelDrop = "week" | "month" | "inbox" | "none";
 
 type TaskPanelSection = Omit<MonthPanelSection, "kind"> & {
   kind: PanelDrop;
+  /** Undated project steps, listed after the tasks. */
+  steps?: ProjectTask[];
   addPlaceholder: string;
   emptyText: string;
   /** Where a title typed into the section's box goes; no box without it. */
@@ -82,6 +86,8 @@ export class CalendarPane {
   private anchor: string = todayISO();
   /** The project a project tab asked to plan: its section in "To plan" is shown even when it isn't active. */
   private planProject: string | null = null;
+  /** Active projects' open steps with no day yet, for the To plan panel. */
+  private planSteps: ProjectTask[] = [];
   /**
    * Until when a click is the tail of a drop rather than a tap (epoch ms). A time, not a flag: a mouse
    * drop is followed by a click, but a finger that moved sends none — and a flag left set then ate
@@ -239,7 +245,9 @@ export class CalendarPane {
     const taskDaySpans = settings.showTasksOnCalendar
       ? taskSpans(this.plugin.store.getTasks().filter((t) => !t.recurrence), from, to)
       : [];
+    const planSteps = settings.showPlanPanel && featureOn(settings, "projects") ? await new ProjectTaskSource(this.app, settings).getProjectTasks() : [];
     if (token !== this.renderToken) return; // a newer render superseded this one
+    this.planSteps = planSteps.filter((t) => !t.scheduled);
 
     const byDay = groupItemsByDay(items);
     const eventDaySpans = settings.showEventsOnCalendar
@@ -568,13 +576,15 @@ export class CalendarPane {
       const projects = this.plugin.projects.list().filter((p) => p.status === "active" || p.path === this.planProject);
       for (const p of projects) {
         const list = projectToPlan(all, p.path);
-        if (!list.length && p.path !== this.planProject) continue;
+        const steps = this.planSteps.filter((t) => t.projectPath === p.path && t.text);
+        if (!list.length && !steps.length && p.path !== this.planProject) continue;
         sections.push({
           ...base,
           key: `plan-project:${p.path}`,
           kind: "none",
           label: `📁 ${p.name}`,
           tasks: list,
+          steps,
           defaultOpen: p.path === this.planProject,
           addPlaceholder: `＋ Add to ${p.name}…`,
           emptyText: "Every task here has a day.",
@@ -703,7 +713,7 @@ export class CalendarPane {
   private renderPanelSection(wrap: HTMLElement, sec: TaskPanelSection): void {
     const headed = sec.label !== "";
     const isOpen = headed ? this.sectionOpen.get(sec.key) ?? sec.defaultOpen : true;
-    const openCount = sec.tasks.filter((t) => t.status !== "done").length;
+    const openCount = sec.tasks.filter((t) => t.status !== "done").length + (sec.steps?.length ?? 0);
 
     const el = wrap.createDiv({
       cls:
@@ -769,12 +779,36 @@ export class CalendarPane {
       });
     }
 
-    if (!sec.tasks.length) {
+    const steps = sec.steps ?? [];
+    if (!sec.tasks.length && !steps.length) {
       el.createDiv({ cls: "brewin-caltasks-empty", text: sec.emptyText });
       return;
     }
     const list = el.createDiv({ cls: "brewin-caltasks-list" });
     for (const t of sec.tasks) list.appendChild(this.panelTaskRow(t, this.bucketDragItem(t, sec.fallbackDate)));
+    for (const step of steps) list.appendChild(this.panelStepRow(step, sec.fallbackDate));
+  }
+
+  /** A step in To plan: ticked, opened or dragged onto the clock, like a task's row. */
+  private panelStepRow(step: ProjectTask, fallbackDate: string): HTMLElement {
+    const words = plainText(step.text);
+    const row = createDiv({ cls: "brewin-caltask-row" });
+    const cb = row.createEl("input", { type: "checkbox", attr: { "data-focus": `check:${step.projectPath}:${step.line}` } });
+    cb.setAttr("aria-label", `Complete “${words}”`);
+    cb.addEventListener("click", (e) => runAsync(async () => {
+      e.stopPropagation();
+      e.preventDefault();
+      await this.plugin.act(async () => ((await new ProjectTaskSource(this.app, this.plugin.settings).complete(step)) ? `✓ “${words}”` : null));
+      void this.render();
+    }));
+    const title = pressable(row.createDiv({ cls: "brewin-caltask-title", text: words }));
+    title.setAttr("data-focus", `title:${step.projectPath}:${step.line}`);
+    title.addEventListener("click", () => {
+      if (this.consumeClick()) return;
+      this.plugin.openStep(step, () => runAsync(async () => this.render()));
+    });
+    this.makeDraggable(row, { kind: "project", path: step.projectPath, title: words, date: fallbackDate, allDay: true, start: null, end: null, done: false, category: "Projects", recurring: false, line: step.line });
+    return row;
   }
 
   private panelTaskRow(task: Task, dragItem?: CalendarItem): HTMLElement {
@@ -1192,7 +1226,7 @@ export class CalendarPane {
           ev.addEventListener("contextmenu", (e) => this.taskContextMenu(e, it.path, it.date));
         }
         this.makeDraggable(ev, it);
-        if ((it.kind === "task" || it.kind === "event") && it.start && it.end && !it.slotTime) this.addResizeHandle(ev, it, col);
+        if ((it.kind === "task" || it.kind === "event" || it.kind === "project" || it.kind === "note") && it.start && it.end && !it.slotTime) this.addResizeHandle(ev, it, col);
       });
       this.wireRangeSelect(col, iso);
     }
@@ -1263,7 +1297,11 @@ export class CalendarPane {
   private async resizeTo(it: CalendarItem, end: string): Promise<void> {
     if (end === it.end || !it.start) return void this.render();
     const start = it.start;
-    if (it.kind === "task") {
+    if (it.kind === "project" || it.kind === "note") {
+      const step = await this.plugin.findStep(it.path, it.line ?? -1);
+      if (!step) new Notice("That line has changed in its note since it was read.");
+      else await this.writeStep(step, { scheduled: step.scheduled ?? it.date, endDate: step.endDate ?? null, startTime: start, endTime: end }, `“${plainText(step.text)}” now ends at ${end}`);
+    } else if (it.kind === "task") {
       const task = this.plugin.store.getByPath(it.path);
       if (!task) return;
       if (task.recurrence) {
@@ -1386,10 +1424,10 @@ export class CalendarPane {
    *  not owned by this store). Recurring tasks and events both drag — the drop asks which
    *  occurrences to move, same "single/following/all" scope either kind. */
   private makeDraggable(el: HTMLElement, item: CalendarItem): void {
-    // Project tasks belong to their project note, training to the Fitness plan and a birthday to
-    // the person; none is this calendar's to move.
+    // Training belongs to the Fitness plan and a birthday to the person; neither is this calendar's
+    // to move. A project's step is: dragging it rewrites its line in the note.
     // Another calendar's events are that calendar's.
-    if (item.kind === "project" || item.kind === "training" || item.kind === "birthday" || item.kind === "external" || item.kind === "session") return;
+    if (item.kind === "training" || item.kind === "birthday" || item.kind === "external" || item.kind === "session") return;
     el.addClass("brewin-draggable");
 
     let ghost: HTMLElement | null = null;
@@ -1474,13 +1512,13 @@ export class CalendarPane {
     const date = target.getAttribute("data-date");
     if (!date) return; // day / all-day / time targets all carry a concrete date
 
-    // A checkbox task in a note: its line gets the day (an inline task has no clock time).
-    if (item.kind === "note") {
+    // A step or a checkbox task: the day and time are written on its line.
+    if (item.kind === "note" || item.kind === "project") {
       const step = await this.plugin.findStep(item.path, item.line ?? -1);
       if (!step) return void new Notice("That line has changed in its note since it was read.");
-      await this.plugin.act(async () =>
-        (await new ProjectTaskSource(this.app, this.plugin.settings).setDate(step, "scheduled", date)) ? `“${step.text}” → ${shortDate(date)}` : null
-      );
+      const to = type === "time" ? "time" : type === "allday" ? "allday" : "day";
+      const when = stepDrop(step, item.date, date, to, to === "time" ? this.timeFromY(target, y) : null, this.plugin.settings.defaultTaskMinutes);
+      await this.writeStep(step, when, `“${plainText(step.text)}” → ${shortDate(when.scheduled)}${to === "time" ? ` ${when.startTime}` : to === "allday" ? ", all day" : ""}`);
       void this.render();
       return;
     }
@@ -1784,6 +1822,16 @@ export class CalendarPane {
             .open()
         )
     );
+    // Or give this slot to something already on a list. Repeating tasks move by dragging, which asks
+    // which times; fixed-time ones keep theirs.
+    menu.addItem((i) =>
+      i
+        .setTitle(`Existing task or step… · ${label}`)
+        .setIcon("calendar-clock")
+        .onClick(() =>
+          void openSchedulePicker(this.plugin, (what) => void this.placeExisting(what, dateISO, time, end), (w) => !("task" in w) || (!w.task.recurrence && !w.task.times?.length))
+        )
+    );
     // The point of long-pressing a day is that you already know what you want to put there, so
     // the library belongs in this menu rather than two modals away.
     if (this.plugin.templates.list().length > 0) {
@@ -1795,6 +1843,33 @@ export class CalendarPane {
       );
     }
     menu.showAtPosition({ x, y });
+  }
+
+  /** An existing task or step, put on the held day or slot, with Undo. */
+  private async placeExisting(what: Schedulable, date: string, time: string | null, end: string | null): Promise<void> {
+    if ("task" in what) {
+      const t = what.task;
+      const startTime = time;
+      const endTime = time ? (end ?? addMinutesHM(time, t.estimate || this.plugin.settings.defaultTaskMinutes)) : null;
+      await this.plugin.act(async () => {
+        await this.plugin.store.updateFields(t, { scheduled: date, endDate: null, startTime, endTime, week: null, month: null });
+        return `“${t.title}” → ${shortDate(date)}${time ? ` ${time}` : ", all day"}`;
+      });
+    } else {
+      const step = what.step;
+      const length = end && time ? durationMinutes(time, end) : null;
+      const when = stepDrop(step, step.scheduled ?? date, date, time ? "time" : "allday", time ? minutesOfDay(time) : null, length ?? this.plugin.settings.defaultTaskMinutes);
+      // A block marked out on the grid sets the length, whatever the step had.
+      if (end) when.endTime = end;
+      await this.writeStep(step, when, `“${plainText(step.text)}” → ${shortDate(when.scheduled)}${time ? ` ${time}` : ", all day"}`);
+    }
+    void this.render();
+  }
+
+  private async writeStep(step: ProjectTask, when: Parameters<ProjectTaskSource["schedule"]>[1], message: string): Promise<void> {
+    await this.plugin.act(async () =>
+      (await new ProjectTaskSource(this.app, this.plugin.settings).schedule(step, when)) ? message : "That line has changed since it was read, so it was left as it is."
+    );
   }
 
   /** Click an event/task → open its edit modal (with an Open-note button inside). */
@@ -1896,7 +1971,7 @@ export class CalendarPane {
   /** Show a preview box at the snapped time while dragging a timed event over a day column. */
   private updateSnapPreview(item: CalendarItem, x: number, y: number): void {
     const target = this.dropTargetAt(x, y);
-    const timeable = item.kind === "event" || item.kind === "task";
+    const timeable = item.kind === "event" || item.kind === "task" || item.kind === "note" || item.kind === "project";
     if (timeable && target?.getAttribute("data-drop") === "time") {
       const mins = this.timeFromY(target, y);
       // An all-day item being given a time has no duration yet — preview its estimate, or the default block.

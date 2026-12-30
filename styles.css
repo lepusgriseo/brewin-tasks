@@ -1837,38 +1837,6 @@ body.is-phone .brewin-plan-btns button, body.is-phone .brewin-plan-est button { 
 .brewin-ics-detail { border-top: none; padding-top: 0; }
 .brewin-ics-url { width: 100%; min-width: 220px; }
 
-/* ── 1.68: the project timeline ──────────────────────────────────────────── */
-.brewin-tl { overflow-x: auto; padding-bottom: 6px; }
-.brewin-tl-grid { min-width: max-content; }
-.brewin-tl-row { display: flex; align-items: stretch; border-bottom: 1px solid var(--background-modifier-border-hover); }
-.brewin-tl-head { position: sticky; top: 0; z-index: 3; background: var(--background-primary); }
-.brewin-tl-name {
-  position: sticky; left: 0; z-index: 2; flex: 0 0 180px; width: 180px; box-sizing: border-box;
-  padding: 8px 10px 8px 0; background: var(--background-primary);
-  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
-}
-.brewin-tl-head .brewin-tl-name { font-size: var(--font-ui-smaller); color: var(--text-muted); white-space: normal; line-height: 1.25; padding-top: 4px; padding-bottom: 4px; }
-.brewin-tl-track { position: relative; flex: 0 0 auto; width: var(--tl-width); min-height: 36px; }
-.brewin-tl-head .brewin-tl-track { min-height: 26px; }
-.brewin-tl-month { position: absolute; top: 0; bottom: 0; padding: 5px 0 0 4px; border-left: 1px solid var(--background-modifier-border); font-size: var(--font-ui-smaller); color: var(--text-muted); white-space: nowrap; }
-.brewin-tl-today { position: absolute; top: 0; bottom: 0; width: 2px; margin-left: -1px; background: var(--color-red); opacity: 0.55; }
-.brewin-tl-bar { position: absolute; top: 10px; height: 16px; border-radius: 8px; background: color-mix(in srgb, var(--interactive-accent) 35%, transparent); }
-.brewin-tl-bar.is-waiting { background: color-mix(in srgb, var(--text-muted) 30%, transparent); }
-.brewin-tl-bar.is-overdue { box-shadow: inset -4px 0 0 var(--text-error); }
-/* No start or no deadline: that end fades rather than claiming a date. */
-.brewin-tl-bar.open-start { -webkit-mask-image: linear-gradient(to right, transparent, #000 24px); mask-image: linear-gradient(to right, transparent, #000 24px); }
-.brewin-tl-bar.open-end { -webkit-mask-image: linear-gradient(to left, transparent, #000 24px); mask-image: linear-gradient(to left, transparent, #000 24px); }
-.brewin-tl-mark { position: absolute; top: 12px; width: 12px; height: 12px; margin-left: -6px; border-radius: 50%; background: var(--interactive-accent); border: 2px solid var(--background-primary); box-sizing: border-box; cursor: pointer; }
-.brewin-tl-mark.is-task { border-radius: 3px; }
-.brewin-tl-mark.is-span { top: 16px; height: 5px; margin-left: 0; border: none; border-radius: 3px; }
-.brewin-tl-mark.is-overdue { background: var(--text-error); }
-.brewin-tl-mark.is-milestone { border-radius: 2px; transform: rotate(45deg); background: var(--color-purple); }
-.brewin-tl-mark:focus-visible { outline: 2px solid var(--interactive-accent); outline-offset: 2px; }
-body.is-phone .brewin-tl-name { flex-basis: 120px; width: 120px; }
-@media (pointer: coarse) {
-  .brewin-tl-mark:not(.is-span) { width: 18px; height: 18px; margin-left: -9px; top: 9px; }
-}
-
 /* ── 1.69: search operators ──────────────────────────────────────────────── */
 .brewin-search-note { font-size: var(--font-ui-smaller); color: var(--text-warning); margin: 4px 0 8px; }
 .brewin-search-help { border: 1px solid var(--background-modifier-border); border-radius: 10px; padding: 10px 14px; margin: 4px 0 12px; }
@@ -2460,3 +2428,70 @@ body.is-phone .modal.brewin-planner-window .setting-item.setting-item .setting-i
 body.is-phone .modal .brewin-capture-buttons button { white-space: normal; padding: 4px 8px; line-height: 1.2; height: auto; }
 body.is-phone .modal.brewin-planner-window .setting-item-info { flex: 1 1 45%; }
 body.is-phone .modal.brewin-planner-window .setting-item.setting-item .setting-item-control { min-width: 0; max-width: 52%; }
+
+/* ── 1.89 · The Schedule window ───────────────────────────────────────────── */
+.brewin-schedule-name { color: var(--text-muted); margin: -4px 0 10px; overflow-wrap: anywhere; }
+.brewin-schedule-modal input.brewin-schedule-type { width: 100%; margin-bottom: 10px; }
+.brewin-schedule-chips { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-bottom: 10px; }
+.brewin-schedule-label { color: var(--text-muted); font-size: var(--font-ui-smaller); }
+.brewin-schedule-times { display: flex; align-items: center; gap: 8px; margin-bottom: 10px; }
+.brewin-schedule-times input { flex: 1 1 0; min-width: 0; }
+.brewin-schedule-clash { color: var(--text-warning); font-size: var(--font-ui-smaller); }
+body.is-phone .brewin-schedule-modal .brewin-chip { min-height: 44px; min-width: 44px; }
+body.is-phone .brewin-schedule-modal input { font-size: 16px; min-height: 44px; }
+
+/* ── 1.91 · A project's Gantt chart ───────────────────────────────────────── */
+.brewin-gantt-switch, .brewin-gantt-controls { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0; }
+.brewin-gantt { overflow-x: auto; border: 1px solid var(--background-modifier-border); border-radius: var(--radius-m); max-width: 100%; }
+.brewin-gantt-grid { width: calc(var(--gantt-name) + var(--gantt-width)); min-width: 100%; }
+.brewin-gantt { --gantt-name: 200px; --gantt-row: 34px; }
+body.is-phone .brewin-gantt { --gantt-name: 118px; --gantt-row: 46px; }
+.brewin-gantt-row { display: flex; height: var(--gantt-row); border-bottom: 1px solid var(--background-modifier-border); }
+.brewin-gantt-row:last-child { border-bottom: 0; }
+.brewin-gantt-row.is-head { height: 26px; }
+.brewin-gantt-name { position: sticky; left: 0; z-index: 3; flex: 0 0 var(--gantt-name); width: var(--gantt-name); display: flex; align-items: center; padding: 0 8px; background: var(--background-primary); border-right: 1px solid var(--background-modifier-border); font-size: var(--font-ui-smaller); overflow: hidden; }
+.brewin-gantt .brewin-gantt-name > span.brewin-task-link { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; line-height: 1.25; max-height: 2.5em; min-height: 0; padding: 0; }
+.brewin-gantt-row.is-milestone .brewin-gantt-name { font-weight: var(--font-semibold); white-space: nowrap; text-overflow: ellipsis; display: block; line-height: var(--gantt-row); }
+.brewin-gantt-row.is-done .brewin-gantt-name { color: var(--text-muted); text-decoration: line-through; }
+.brewin-gantt-track { position: relative; flex: 1 0 var(--gantt-width); }
+.brewin-gantt-tick { position: absolute; top: 0; bottom: 0; padding-left: 3px; border-left: 1px solid var(--background-modifier-border); font-size: var(--font-ui-smaller); color: var(--text-muted); white-space: nowrap; line-height: 26px; }
+.brewin-gantt-today { position: absolute; top: 0; bottom: 0; width: 2px; margin-left: -1px; background: var(--color-red); opacity: 0.6; }
+.brewin-gantt-bar { position: absolute; top: 20%; height: 60%; z-index: 1; border-radius: 6px; background: var(--interactive-accent); cursor: grab; touch-action: pan-x pan-y; -webkit-touch-callout: none; user-select: none; }
+.brewin-gantt-bar.is-overdue { background: var(--color-red); }
+.brewin-gantt-bar.is-done { background: var(--text-faint); cursor: default; }
+.brewin-gantt-bar.is-moving { opacity: 0.75; box-shadow: var(--shadow-s); cursor: grabbing; }
+/* The grip sits just past the bar's end, so a one-day bar is still the bar's to move. */
+.brewin-gantt-resize { position: absolute; top: 0; bottom: 0; left: 100%; width: 12px; cursor: ew-resize; touch-action: none; }
+.brewin-gantt-resize::after { content: ""; position: absolute; top: 20%; bottom: 20%; left: 3px; width: 3px; border-radius: 2px; background: var(--text-muted); }
+body.is-phone .brewin-gantt-resize { width: 24px; top: -8px; bottom: -8px; }
+body.is-phone .brewin-gantt-resize::after { left: 5px; top: 30%; bottom: 30%; }
+/* A finger's worth of bar, whatever the zoom. */
+.brewin-gantt-bar::before { content: ""; position: absolute; top: -8px; bottom: -8px; left: -6px; right: 0; }
+.brewin-gantt-due { position: absolute; top: 0; z-index: 2; text-align: center; font-size: var(--font-ui-smaller); color: var(--text-muted); pointer-events: none; }
+.brewin-gantt-due.is-overdue { color: var(--text-error); }
+.brewin-gantt-diamond { position: absolute; top: 50%; width: 11px; height: 11px; margin: -6px 0 0 -6px; transform: rotate(45deg); background: var(--color-orange); }
+.brewin-gantt-diamond.is-past { opacity: 0.5; }
+.brewin-gantt-undated-head { margin: 14px 0 4px; color: var(--text-muted); font-size: var(--font-ui-smaller); }
+.brewin-gantt-undated { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 4px 0; border-bottom: 1px solid var(--background-modifier-border); }
+.brewin-gantt-undated > span { min-width: 0; overflow-wrap: anywhere; }
+body.is-phone .brewin-gantt-switch .brewin-chip, body.is-phone .brewin-gantt-controls .brewin-chip, body.is-phone .brewin-gantt-undated .brewin-chip { min-height: 44px; min-width: 44px; }
+
+/* ── 1.92 · Links between bars, and every project on one chart ─────────────── */
+.brewin-gantt-grid { position: relative; }
+.brewin-gantt-links { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; pointer-events: none; z-index: 2; }
+.brewin-gantt-link { fill: none; stroke: var(--text-muted); stroke-width: 1.5; }
+.brewin-gantt-link.is-clash { stroke: var(--color-red); stroke-width: 2.5; }
+.brewin-gantt-link-hit { fill: none; stroke: transparent; stroke-width: 12; pointer-events: stroke; cursor: pointer; }
+.brewin-gantt-bar.is-picked { outline: 2px solid var(--text-normal); outline-offset: 2px; }
+.brewin-gantt-dot { position: absolute; top: -6px; right: -4px; width: 10px; height: 10px; border-radius: 50%; border: 2px solid var(--text-normal); background: var(--background-primary); opacity: 0; cursor: crosshair; z-index: 2; }
+.brewin-gantt-bar:hover .brewin-gantt-dot, .brewin-gantt-bar.is-linking .brewin-gantt-dot { opacity: 1; }
+.brewin-gantt-hint { color: var(--text-muted); font-size: var(--font-ui-smaller); margin: 0 0 6px; }
+.brewin-gantt-row.is-project .brewin-gantt-name { gap: 4px; font-weight: var(--font-semibold); padding-left: 2px; }
+.brewin-gantt button.brewin-gantt-fold { flex: 0 0 auto; display: inline-flex; align-items: center; justify-content: center; width: 24px; height: 100%; padding: 0; background: transparent; border: 0; box-shadow: none; }
+body.is-phone .brewin-gantt button.brewin-gantt-fold { width: 34px; }
+.brewin-gantt-span { position: absolute; top: 36%; height: 28%; border-radius: 4px; background: var(--text-faint); }
+.brewin-gantt-span.is-overdue { background: var(--color-red); }
+.brewin-gantt-span.open-start { border-top-left-radius: 0; border-bottom-left-radius: 0; opacity: 0.6; }
+.brewin-gantt-span.open-end { border-top-right-radius: 0; border-bottom-right-radius: 0; opacity: 0.6; }
+.brewin-gantt-mark { position: absolute; top: 50%; width: 7px; height: 7px; margin: -4px 0 0 -4px; border-radius: 50%; background: var(--interactive-accent); }
+

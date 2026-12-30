@@ -43,6 +43,7 @@ import { BirthdayStore } from "./birthdayStore";
 import { ProjectStore } from "./projectStore";
 import { birthdayLabel, birthdaysBetween } from "./birthdays";
 import { ProjectTask, ProjectTaskSource } from "./projectTasks";
+import { openSchedulePicker, Schedulable, ScheduleModal } from "./scheduleModal";
 import { dayBrief, DayBrief } from "./dayBrief";
 import { rangeBrief, RangeBrief, Timed } from "./rangeBrief";
 import { sanitizeFlags } from "./statusFlags";
@@ -312,9 +313,14 @@ export default class BrewinTasksPlugin extends Plugin {
       checkCallback: (checking) => {
         const file = this.app.workspace.getActiveFile();
         const ok = !!file && this.isTaskFile(file.path);
-        if (ok && !checking) void this.scheduleActive();
+        if (ok && !checking) this.scheduleActive();
         return ok;
       },
+    });
+    this.addCommand({
+      id: "brewin-schedule",
+      name: "Schedule a task or step…",
+      callback: () => void openSchedulePicker(this, (s) => this.openSchedule(s)),
     });
     this.addCommand({
       id: "brewin-archive-done",
@@ -673,6 +679,11 @@ export default class BrewinTasksPlugin extends Plugin {
     this.refreshViews();
   }
 
+  /** The Schedule window, for a task or a step. */
+  openSchedule(what: Schedulable, onChange: () => void = () => this.refreshViews()): void {
+    new ScheduleModal(this, what, onChange).open();
+  }
+
   /** A project step's window. */
   openStep(step: ProjectTask, onChange: () => void = () => this.refreshViews()): void {
     new StepModal(this.app, step, {
@@ -680,6 +691,7 @@ export default class BrewinTasksPlugin extends Plugin {
       firstDayOfWeek: this.settings.firstDayOfWeek,
       act: (fn) => this.act(fn),
       onChange,
+      schedule: () => void this.findStep(step.projectPath, step.line).then((s) => s && this.openSchedule({ step: s }, onChange)),
     }).open();
   }
 
@@ -1501,21 +1513,12 @@ export default class BrewinTasksPlugin extends Plugin {
     new CaptureModal(this.app, this.store, this.settings, () => this.refreshViews(), task).open();
   }
 
-  async scheduleActive(): Promise<void> {
+  scheduleActive(): void {
     const file = this.app.workspace.getActiveFile();
     if (!file) return;
     const cache = this.app.metadataCache.getFileCache(file);
     const task = taskFromFrontmatter((cache?.frontmatter ?? {}), file.path, file.basename, this.settings.statusFlags, this.settings.attributes);
-    const r = await pickDate(this.app, task.scheduled, this.settings.firstDayOfWeek, {
-      selectedLabel: "Scheduled",
-      relatedISO: task.due,
-      relatedLabel: "Due",
-    });
-    if (r !== undefined) {
-      await this.store.setScheduled(task, r);
-      this.refreshViews();
-      new Notice(r ? `Scheduled for ${r}` : "Schedule cleared");
-    }
+    this.openSchedule({ task });
   }
 
   async activateView(): Promise<void> {

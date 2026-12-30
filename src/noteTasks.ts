@@ -10,6 +10,7 @@
 import { App, TFile } from "obsidian";
 import type { BrewinSettings } from "./settings";
 import { parseInlineTask } from "./inlineTask";
+import { stepDays } from "./calendarItem";
 import type { ProjectTask } from "./projectTasks";
 import type { CalendarItem } from "./types";
 
@@ -43,6 +44,9 @@ export function noteTaskLines(o: {
       // A day note's line is on its day, unless it says otherwise.
       scheduled: t.scheduled ?? (o.dayDate && !t.due ? o.dayDate : null),
       due: t.due,
+      startTime: t.startTime,
+      endTime: t.endTime,
+      endDate: t.end,
       isNext: t.next,
       fromNote: true,
     });
@@ -54,9 +58,9 @@ export function noteTaskLines(o: {
 export function noteTasksToItems(tasks: ProjectTask[], fromISO: string, toISO: string): CalendarItem[] {
   const out: CalendarItem[] = [];
   for (const t of tasks) {
-    const day = t.scheduled ?? t.due;
-    if (!day || day < fromISO || day > toISO) continue;
-    out.push({ kind: "note", path: t.projectPath, title: t.text || "(untitled task)", date: day, allDay: true, start: null, end: null, done: false, category: "Notes", recurring: false, line: t.line });
+    for (const when of stepDays(t, fromISO, toISO)) {
+      out.push({ kind: "note", path: t.projectPath, title: (t.text || "(untitled task)") + when.of, date: when.date, allDay: !when.start, start: when.start, end: when.end, done: false, category: "Notes", recurring: false, line: t.line });
+    }
   }
   return out;
 }

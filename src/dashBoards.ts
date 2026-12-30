@@ -37,6 +37,7 @@ export abstract class DashBoards extends DashRows {
   protected layout(): "list" | "board" | "timeline" | "overview" {
     const l = BOARD_DEFAULT[this.view] ? this.plugin.settings.layouts[this.view] ?? "list" : "list";
     // A timeline and an overview are the Projects view's alone.
+    if (l === "gantt") return "list"; // a single project's page reads it for itself
     return (l === "timeline" || l === "overview") && this.view !== "projects" ? "list" : l;
   }
 

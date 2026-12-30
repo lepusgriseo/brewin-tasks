@@ -15,6 +15,10 @@ export interface ProjectTask {
   text: string; // display text (checkbox + inline fields stripped)
   scheduled: string | null;
   due: string | null;
+  startTime?: string | null;
+  endTime?: string | null;
+  /** The last day of a step that runs over several. */
+  endDate?: string | null;
   isNext: boolean;
   /** A checkbox task from a note outside the projects (noteTasks.ts), not a project's step. */
   fromNote?: boolean;
@@ -102,6 +106,9 @@ export class ProjectTaskSource {
           text: t.text,
           scheduled: t.scheduled,
           due: t.due,
+          startTime: t.startTime,
+          endTime: t.endTime,
+          endDate: t.end,
           isNext: t.next,
         });
       });
@@ -142,6 +149,12 @@ export class ProjectTaskSource {
   /** Set or replace an inline date on the step's line, in the line's own style. */
   async setDate(pt: ProjectTask, field: "scheduled" | "due", iso: string | null): Promise<boolean> {
     return this.rewriteLine(pt, (line) => writeInlineTask(line, { [field]: iso }, todayISO()));
+  }
+
+  /** Put a step on the calendar: its day, last day and time block in one write. */
+  async schedule(pt: ProjectTask, when: { scheduled: string | null; endDate: string | null; startTime: string | null; endTime: string | null }): Promise<boolean> {
+    const changes = { scheduled: when.scheduled, end: when.endDate, startTime: when.startTime, endTime: when.endTime };
+    return this.rewriteLine(pt, (line) => writeInlineTask(line, changes, todayISO()));
   }
 
   /** Change a step's words, dates or `#next` — the step window's Save. */

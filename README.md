@@ -114,6 +114,10 @@ also the **Calendar** view in the dashboard's menu.
 - Drag the bottom edge to change when something ends. With a mouse, drag down an empty column to make something
   that long.
 - Moving something that repeats asks: just this one, or this and all later ones.
+- Press and hold an empty slot or day: a new task or event, or **Existing task or step…** to put something already
+  on a list there.
+- Project steps drag and resize like tasks, and their line is rewritten. Undated steps wait in **To plan** under
+  their project.
 - Events are notes too. A command archives past ones.
 
 </details>
@@ -158,6 +162,22 @@ Type it the way you'd say it: `Call the bank tomorrow 2pm @phone !high ~30m`.
 - **From a note:** *Make this line a Planner task* turns a line into a task, with a link to it. *New task linked
   to this note* makes one that links back.
 - **From outside Obsidian:** open a [link](#links) from an iPhone Shortcut, an Android launcher or a bookmark.
+
+</details>
+
+### Scheduling
+
+**📅** on any task or step (or **⋯ → Schedule…**) puts it on the calendar, all day or at a time.
+
+<details><summary>More</summary>
+
+- Pick the day, or **Until…** for one that runs over several days.
+- **At a time:** start and end, length buttons, the day's free gaps, and a warning when it overlaps something.
+- **Or type it:** `fri 2-4pm`, `mon all day`, `12-14 jan`.
+- **Take off** removes it from the calendar. One **Undo** puts it back.
+- A step keeps its line and gains fields: `[time:: 14:00-16:00]`, and `[end:: 2027-01-11]` over several days.
+- A task over several days is all day. A step with a time and several days keeps that time on each.
+- **Schedule a task or step…** (command) searches all open work.
 
 </details>
 
@@ -270,11 +290,18 @@ taking on too many at once.
 - **🗓 Time-block** opens today's calendar with the project's tasks ready to place.
 
 **Seeing how they're going**
-- View them as a list, a board, **📊 Overview** or **▬ Timeline**.
+- View them as a list, a board, **📊 Overview** or **▬ Timeline**. The timeline is one Gantt chart of every active
+  and waiting project; open a project's line to see its work.
 - A project's page has its progress against the deadline, a forecast, time spent and a log.
 - The outlook (*On track*, *At risk*…) comes from the last four weeks' pace. Tap it for the reasons.
 
 **Also**
+- **Gantt:** a project's page switches between **List** and **Gantt**: a row for each task and step, grouped under
+  its milestones, by days, weeks or months. Drag a bar to move it, or the grip after it to make it longer (on a
+  phone, press and hold first). Tap a bar to schedule it. Undated work waits underneath.
+- **Depends on:** **Link**, then tap the one that must finish first and the one that waits (with a mouse, or drag
+  the dot on a bar). The line turns red when the waiting one starts too early; tap a line to remove it. Dates are
+  never moved for you. A step is turned into a task note first, after asking.
 - **Milestones:** dated checkpoints, kept under `## Milestones` (`- 2027-01-15 Beta out`).
 - **Templates:** any project can be saved as one. A template is a note in the templates folder with
   `planner_template: project`. Its steps are dated from the deadline: `- [ ] Book the van [offset:: -14d]`.
@@ -471,7 +498,7 @@ title.
 - **Add:** Quick capture · Add a delivery… · New event · New project… · New project from template… · New from template… · Make this
   line a Planner task · New task linked to this note
 - **Plan:** Plan my day · Shut down the day · Move late tasks to today ·
-  Schedule active task
+  Schedule active task · Schedule a task or step…
 - **Time:** Focus timer… · Pause the focus timer
 - **Tidy:** Archive done tasks · Archive past events · Undo the last Planner change
 - **Notes and Bases:** Create a Base of your tasks · Set task property types for Bases · Add the task-notes list to this project note

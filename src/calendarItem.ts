@@ -1,6 +1,6 @@
 // Pure mappers: tasks / events / project tasks → unified CalendarItem[]. No Obsidian imports.
 
-import { addDays, addMinutesHM, END_OF_DAY, formatISO, minutesOfDay, parseISO } from "./dates";
+import { addDays, addMinutesHM, dayDelta, durationMinutes, END_OF_DAY, formatISO, minutesOfDay, parseISO, shiftISO } from "./dates";
 import { doneTimesOn } from "./slots";
 import { taskDayIndex, taskLastDay, taskSpanDays } from "./task";
 import { effectiveStart, occurrencesInRange, parseRRule } from "./rrule";
@@ -190,28 +190,66 @@ export interface ProjectTaskLike {
   text: string;
   scheduled: string | null;
   due: string | null;
+  startTime?: string | null;
+  endTime?: string | null;
+  endDate?: string | null;
+}
+
+/** The days a step shows on within the range, each timed or all day. A step with no end time runs an hour. */
+export function stepDays(t: Pick<ProjectTaskLike, "scheduled" | "due" | "startTime" | "endTime" | "endDate">, fromISO: string, toISO: string): { date: string; start: string | null; end: string | null; of: string }[] {
+  const first = t.scheduled ?? t.due;
+  if (!first) return [];
+  const timed = !!t.startTime && !!t.scheduled;
+  const days = t.scheduled && t.endDate && t.endDate > t.scheduled ? daysInRange(t.scheduled, t.endDate) : [first];
+  return days
+    .map((date, i) => ({ date, start: timed ? t.startTime! : null, end: timed ? (t.endTime ?? addMinutesHM(t.startTime!, 60)) : null, of: days.length > 1 ? ` (${i + 1}/${days.length})` : "" }))
+    .filter((d) => d.date >= fromISO && d.date <= toISO);
+}
+
+/**
+ * Where a step goes when its block is dropped: on the hour grid (`minutes`), the all-day band, or a
+ * day cell (null minutes, keeping its time). The second day of a longer step moves all of it.
+ */
+export function stepDrop(
+  step: Pick<ProjectTaskLike, "scheduled" | "startTime" | "endTime" | "endDate">,
+  itemDate: string,
+  date: string,
+  to: "time" | "allday" | "day",
+  minutes: number | null,
+  defaultMinutes: number
+): { scheduled: string; endDate: string | null; startTime: string | null; endTime: string | null } {
+  const spans = !!(step.scheduled && step.endDate && step.endDate > step.scheduled);
+  const delta = spans ? dayDelta(itemDate, date) : 0;
+  const scheduled = spans ? (shiftISO(step.scheduled!, delta) ?? date) : date;
+  const endDate = spans ? shiftISO(step.endDate!, delta) : null;
+  if (to === "allday") return { scheduled, endDate, startTime: null, endTime: null };
+  if (to === "day" || minutes === null) return { scheduled, endDate, startTime: step.startTime ?? null, endTime: step.endTime ?? null };
+  const was = step.startTime && step.endTime ? durationMinutes(step.startTime, step.endTime) : null;
+  const startTime = addMinutesHM("00:00", minutes);
+  const endTime = addMinutesHM("00:00", Math.min(minutes + (was || defaultMinutes), 24 * 60 - 1));
+  return { scheduled, endDate, startTime, endTime };
 }
 
 /** Project tasks placed on their scheduled date (falling back to due), coloured as `category`. */
 export function projectTasksToItems(tasks: ProjectTaskLike[], fromISO: string, toISO: string, category: string): CalendarItem[] {
   const out: CalendarItem[] = [];
   for (const t of tasks) {
-    const day = t.scheduled ?? t.due;
-    if (!day || day < fromISO || day > toISO) continue;
-    out.push({
-      kind: "project",
-      path: t.projectPath,
-      // Plain, as the dashboard shows the step: `**bold**` and `[[links]]` read as text on a calendar chip.
-      title: plainText(t.text) || "(untitled task)",
-      date: day,
-      allDay: true,
-      start: null,
-      end: null,
-      done: false,
-      category,
-      recurring: false,
-      line: t.line,
-    });
+    for (const when of stepDays(t, fromISO, toISO)) {
+      out.push({
+        kind: "project",
+        path: t.projectPath,
+        // Plain, as the dashboard shows the step: `**bold**` and `[[links]]` read as text on a calendar chip.
+        title: (plainText(t.text) || "(untitled task)") + when.of,
+        date: when.date,
+        allDay: !when.start,
+        start: when.start,
+        end: when.end,
+        done: false,
+        category,
+        recurring: false,
+        line: t.line,
+      });
+    }
   }
   return out;
 }

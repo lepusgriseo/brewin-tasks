@@ -7,6 +7,7 @@ import { Menu, Notice, Platform, setIcon, TFile } from "obsidian";
 import { relativeDay } from "./status";
 import { todayISO } from "./dates";
 import { pickDate } from "./datePicker";
+import type { Schedulable } from "./scheduleModal";
 import { ProjectTask, ProjectTaskSource } from "./projectTasks";
 import { dashKey, DashKeyAction, isTyping } from "./keys";
 import { KeysModal } from "./keysModal";
@@ -475,14 +476,7 @@ export abstract class DashRows extends DashBase {
       if (opts.quickFocus && featureOn(this.plugin.settings, "focus")) this.quickFocusButton(actions, task);
       this.iconBtn(actions, "pencil", `Edit “${task.title}”`, () => this.editTask(task), `edit:${task.path}`);
       if (!late) {
-        this.iconBtn(actions, "calendar", `Reschedule “${task.title}”`, () => runAsync(async () => {
-          const r = await pickDate(this.app, task.scheduled, this.plugin.settings.firstDayOfWeek, {
-            selectedLabel: "Scheduled",
-            relatedISO: task.due,
-            relatedLabel: "Due",
-          });
-          if (r !== undefined) await this.change(r ? `“${task.title}” → ${shortDate(r)}` : `“${task.title}” has no date now`, () => this.plugin.store.setScheduled(task, r));
-        }));
+        this.iconBtn(actions, "calendar", `Schedule “${task.title}”`, () => this.schedule({ task }));
       }
       if (featureOn(this.plugin.settings, "focus")) this.iconBtn(actions, "timer", this.plugin.timer.isRunning(task.path) ? "Focus timer (timing)" : "Focus timer", () => this.plugin.openFocus(task.path, this.leaf), `focus:${task.path}`);
       this.iconBtn(actions, "more-horizontal", `More for “${task.title}”`, (ev) => this.rowMenu(ev, task), `more:${task.path}`);
@@ -673,9 +667,7 @@ export abstract class DashRows extends DashBase {
     const fdow = this.plugin.settings.firstDayOfWeek;
     switch (act) {
       case "schedule":
-        void pickDate(this.app, task.scheduled, fdow, { selectedLabel: "Scheduled", relatedISO: task.due, relatedLabel: "Due" }).then((r) => {
-          if (r !== undefined) void this.change(r ? `“${task.title}” → ${shortDate(r)}` : `“${task.title}” has no date now`, () => this.plugin.store.setScheduled(task, r));
-        });
+        this.schedule({ task });
         return true;
       case "due":
         void pickDate(this.app, task.due, fdow, { selectedLabel: "Due", relatedISO: task.scheduled, relatedLabel: "Scheduled" }).then((r) => {
@@ -699,6 +691,10 @@ export abstract class DashRows extends DashBase {
         this.deleteTask(task);
         return true;
     }
+  }
+
+  protected schedule(what: Schedulable): void {
+    this.plugin.openSchedule(what, () => runAsync(async () => this.render()));
   }
 
   /** For this evening, which also plans it for today; or take the mark off. */
@@ -756,6 +752,7 @@ export abstract class DashRows extends DashBase {
       this.plugin.addPostponeItems(menu, task, () => runAsync(async () => this.render()));
       menu.addSeparator();
     }
+    if (task.status !== "done") menu.addItem((i) => i.setTitle("Schedule…").setIcon("calendar-clock").onClick(() => this.schedule({ task })));
     menu.addItem((i) => i.setTitle("Edit task…").setIcon("pencil").onClick(() => this.editTask(task)));
     if (featureOn(this.plugin.settings, "focus")) menu.addItem((i) => i.setTitle("Focus timer…").setIcon("timer").onClick(() => this.plugin.openFocus(task.path, this.leaf)));
     if (task.status !== "done") {
@@ -906,16 +903,7 @@ export abstract class DashRows extends DashBase {
       this.quickNextButton(actions, pt);
       actions.toggleClass("has-next", pt.isNext); // the current next action's button stays in view
     }
-    this.iconBtn(actions, "calendar", "Schedule", () => runAsync(async () => {
-      const r = await pickDate(this.app, pt.scheduled, this.plugin.settings.firstDayOfWeek, {
-        selectedLabel: "Scheduled",
-        relatedISO: pt.due,
-        relatedLabel: "Due",
-      });
-      if (r === undefined) return;
-      await this.plugin.act(async () => ((await src.setDate(pt, "scheduled", r)) ? `“${plainText(pt.text)}” → ${r ?? "no date"}` : null));
-      void this.render();
-    }));
+    this.iconBtn(actions, "calendar", "Schedule", () => this.schedule({ step: pt }));
   }
 
   /**

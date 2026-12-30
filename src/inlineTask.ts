@@ -4,9 +4,11 @@
 //   Tasks-plugin emoji `- [ ] Book train ⏳ 2026-11-02 📅 2026-11-06`                 (92 notes)
 // A line with any emoji date keeps emoji; every other line gets Dataview fields. Everything the
 // Planner doesn't change — other fields, tags, priority emoji, comments — is left exactly as it was.
+// A time block `[time:: 14:00-16:00]` and a last day `[end:: 2027-01-11]` are always fields; the
+// Tasks plugin reads only what follows its emoji, so in an emoji line they go before them.
 // Pure, no Obsidian imports.
 
-import { coerceISO } from "./dates";
+import { coerceISO, dayDelta, shiftISO } from "./dates";
 
 export type InlineDateField = "scheduled" | "due" | "start" | "completed";
 
@@ -23,6 +25,10 @@ export interface InlineTask {
   due: string | null;
   start: string | null;
   completed: string | null;
+  /** The last day of a step that runs over several, inclusive. */
+  end: string | null;
+  startTime: string | null;
+  endTime: string | null;
   next: boolean;
   style: "dataview" | "emoji";
 }
@@ -33,6 +39,10 @@ export interface InlineChanges {
   scheduled?: string | null;
   due?: string | null;
   start?: string | null;
+  end?: string | null;
+  /** Null takes the time off: the step is all day. */
+  startTime?: string | null;
+  endTime?: string | null;
   done?: boolean;
   next?: boolean;
 }
@@ -50,6 +60,24 @@ const emojiField = (f: InlineDateField) => new RegExp(`\\s*${EMOJI[f]}\\uFE0F?\\
 const ANY_EMOJI_DATE = /(⏳|📅|🛫|✅)\uFE0F?\s*\d{4}-\d{2}-\d{2}/;
 const NEXT = /(^|\s)#next\b/;
 
+const anyField = (key: string) => new RegExp(`\\s*[\\[(]\\s*${key}\\s*::\\s*([^\\])]*?)\\s*[\\])]`, "gi");
+const HM = /^([01]?\d|2[0-3]):([0-5]\d)$/;
+
+/** "9:00-10:30" or "9:00", as padded times; nothing readable is no time. */
+export function parseTimeField(v: string): { startTime: string | null; endTime: string | null } {
+  const [a, b] = v.split(/\s*[-–]\s*/).map((x) => {
+    const m = HM.exec(x.trim());
+    return m ? `${m[1].padStart(2, "0")}:${m[2]}` : null;
+  });
+  return { startTime: a ?? null, endTime: a ? (b ?? null) : null };
+}
+
+/** Put a field on the end of the body — before the first emoji date, where there is one. */
+function addField(body: string, token: string): string {
+  const at = body.search(/\s*(⏳|📅|🛫|✅|➕|❌)\uFE0F?\s*\d{4}-\d{2}-\d{2}/);
+  return at < 0 ? `${body.replace(/\s+$/, "")} ${token}` : `${body.slice(0, at)} ${token}${body.slice(at)}`;
+}
+
 /** The checkbox line as a task, or null for a line that isn't one. */
 export function parseInlineTask(line: string): InlineTask | null {
   const m = LINE.exec(line);
@@ -61,6 +89,7 @@ export function parseInlineTask(line: string): InlineTask | null {
     const em = emojiField(f).exec(body);
     return em ? coerceISO(em[1]) : null;
   };
+  const field = (key: string) => anyField(key).exec(body)?.[1] ?? "";
   return {
     indent,
     bullet,
@@ -71,6 +100,8 @@ export function parseInlineTask(line: string): InlineTask | null {
     due: read("due"),
     start: read("start"),
     completed: read("completed"),
+    end: coerceISO(field("end")),
+    ...parseTimeField(field("time")),
     next: NEXT.test(body),
     style: ANY_EMOJI_DATE.test(body) ? "emoji" : "dataview",
   };
@@ -83,6 +114,9 @@ export interface LineTask {
   words: string;
   scheduled: string | null;
   due: string | null;
+  startTime?: string;
+  endTime?: string;
+  endDate?: string;
   /** What stays in front of the link that replaces it: its indent and bullet. A box is dropped —
    *  the task note is where it is ticked from then on. */
   lead: string;
@@ -98,7 +132,12 @@ export function lineAsTask(line: string): LineTask | null {
   const t = boxed ?? parseInlineTask(`${m[1]}${m[2] ?? "-"} [ ] ${m[3]}`);
   const words = t?.text.replace(/\s+/g, " ").trim();
   if (!t || t.done || !words || onlyLink(words)) return null;
-  return { words, scheduled: t.scheduled, due: t.due, lead: boxed ? `${t.indent}${t.bullet} ` : m[1] + (m[2] ? `${m[2]} ` : "") };
+  const block = {
+    ...(t.startTime ? { startTime: t.startTime } : {}),
+    ...(t.endTime ? { endTime: t.endTime } : {}),
+    ...(t.end ? { endDate: t.end } : {}),
+  };
+  return { words, scheduled: t.scheduled, due: t.due, ...block, lead: boxed ? `${t.indent}${t.bullet} ` : m[1] + (m[2] ? `${m[2]} ` : "") };
 }
 
 export function displayText(body: string): string {
@@ -157,6 +196,22 @@ export function writeInlineTask(line: string, ch: InlineChanges, todayISO: strin
     body = withoutField(body, f);
     const iso = dates[f];
     if (iso) body = withField(body, f, iso, t.style);
+  }
+
+  // A time block or a span belongs to the day it was on: it moves with it, and goes when it does.
+  const day = ch.scheduled === undefined ? t.scheduled : ch.scheduled;
+  let end = ch.end;
+  if (end === undefined && ch.scheduled !== undefined && t.end) end = day && t.scheduled ? shiftISO(t.end, dayDelta(t.scheduled, day)) : null;
+  if (end !== undefined) {
+    body = body.replace(anyField("end"), "");
+    if (end && day && end > day) body = addField(body, `[end:: ${end}]`);
+  }
+  const off = ch.scheduled === null;
+  if (ch.startTime !== undefined || ch.endTime !== undefined || off) {
+    const start = off ? null : ch.startTime === undefined ? t.startTime : ch.startTime;
+    const stop = ch.endTime === undefined ? t.endTime : ch.endTime;
+    body = body.replace(anyField("time"), "");
+    if (start) body = addField(body, `[time:: ${stop ? `${start}-${stop}` : start}]`);
   }
 
   if (ch.next === true && !t.next) body = `${body.replace(/\s+$/, "")} #next`;
